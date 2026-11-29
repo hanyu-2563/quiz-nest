@@ -1,289 +1,105 @@
-import type {
-  AnswerSubmissionMode,
-  Attempt,
-  MistakeRecord,
-  PracticeSession,
-  PracticeSettings,
-  Theme,
-} from '../types/quiz'
+import { migrateV1ToV2 } from './storageMigration'
+import {
+  defaultPracticeSettings,
+  isRecord,
+  normalizeLocalDataV2,
+} from './storageSchema'
+import {
+  createDefaultLocalData,
+  migrateV2ToV3,
+  validateLocalDataV3,
+  type LocalDataV3,
+} from './localData'
 
-export const QUIZNEST_STORAGE_KEY = 'quiznest.local-data.v1'
-
-export interface QuizNestLocalData {
-  version: 1
-  attempts: Attempt[]
-  mistakes: MistakeRecord[]
-  sessions: PracticeSession[]
-  theme: Theme
-  answerSubmissionMode: AnswerSubmissionMode
-  practiceSettings: Record<string, PracticeSettings>
+export const V1_STORAGE_KEY = 'quiznest.local-data.v1'
+export const V2_STORAGE_KEY = 'quiznest.local-data.v2'
+export const V3_STORAGE_KEY = 'quiznest.local-data.v3'
+export const QUIZNEST_STORAGE_KEY = V3_STORAGE_KEY
+export type QuizNestLocalData = LocalDataV3
+export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+export { createDefaultLocalData, defaultPracticeSettings, normalizeLocalDataV2 }
+export interface StorageState {
+  data: LocalDataV3
+  error: string | null
+  locked: boolean
 }
 
-export const defaultPracticeSettings: PracticeSettings = {
-  mode: 'sequential',
-  chapter: '',
-  tag: '',
-  onlyUnpracticed: false,
-  onlyMistakes: false,
-}
-
-type UnknownRecord = Record<string, unknown>
-
-function isRecord(value: unknown): value is UnknownRecord {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function isStringArray(value: unknown): value is string[] {
-  return (
-    Array.isArray(value) &&
-    value.every((item) => typeof item === 'string')
-  )
-}
-
-function isOptionalString(value: unknown) {
-  return value === undefined || typeof value === 'string'
-}
-
-function isPracticeMode(value: unknown): value is PracticeSession['mode'] {
-  return (
-    value === 'sequential' ||
-    value === 'random' ||
-    value === 'difficulty-ascending' ||
-    value === 'mistake-review'
-  )
-}
-
-function isOrderStrategy(
-  value: unknown,
-): value is PracticeSession['orderStrategy'] {
-  return (
-    value === 'sequential' ||
-    value === 'random' ||
-    value === 'difficulty-ascending'
-  )
-}
-
-function isAttempt(value: unknown): value is Attempt {
-  return (
-    isRecord(value) &&
-    typeof value.id === 'string' &&
-    typeof value.sessionId === 'string' &&
-    typeof value.bankId === 'string' &&
-    typeof value.questionId === 'string' &&
-    isPracticeMode(value.mode) &&
-    isStringArray(value.selectedChoiceIds) &&
-    typeof value.isCorrect === 'boolean' &&
-    typeof value.answeredAt === 'string' &&
-    (value.durationMs === undefined ||
-      typeof value.durationMs === 'number')
-  )
-}
-
-function isMistakeRecord(value: unknown): value is MistakeRecord {
-  return (
-    isRecord(value) &&
-    typeof value.id === 'string' &&
-    typeof value.bankId === 'string' &&
-    typeof value.questionId === 'string' &&
-    isOptionalString(value.latestAttemptId) &&
-    typeof value.mistakeCount === 'number' &&
-    Number.isInteger(value.mistakeCount) &&
-    value.mistakeCount > 0 &&
-    typeof value.lastMistakenAt === 'string' &&
-    isOptionalString(value.nextReviewAt) &&
-    isOptionalString(value.masteredAt)
-  )
-}
-
-function isPracticeAnswer(
-  value: unknown,
-): value is PracticeSession['answers'][string] {
-  if (
-    !isRecord(value) ||
-    (value.selectedChoiceId !== null &&
-      typeof value.selectedChoiceId !== 'string') ||
-    typeof value.submitted !== 'boolean'
-  ) {
-    return false
-  }
-
-  if (!value.submitted) {
-    return value.isCorrect === undefined && value.answeredAt === undefined
-  }
-
-  return (
-    typeof value.selectedChoiceId === 'string' &&
-    typeof value.isCorrect === 'boolean' &&
-    typeof value.answeredAt === 'string'
-  )
-}
-
-function normalizeSession(value: unknown): PracticeSession | undefined {
-  if (
-    !isRecord(value) ||
-    typeof value.id !== 'string' ||
-    typeof value.bankId !== 'string' ||
-    !isStringArray(value.questionIds) ||
-    value.questionIds.length === 0 ||
-    typeof value.currentIndex !== 'number' ||
-    !Number.isInteger(value.currentIndex) ||
-    value.currentIndex < 0 ||
-    typeof value.startedAt !== 'string' ||
-    typeof value.updatedAt !== 'string' ||
-    !isOptionalString(value.finishedAt)
-  ) {
-    return undefined
-  }
-
-  const mode =
-    value.mode === 'practice'
-      ? 'sequential'
-      : isPracticeMode(value.mode)
-        ? value.mode
-        : undefined
-  const orderStrategy = isOrderStrategy(value.orderStrategy)
-    ? value.orderStrategy
-    : mode === 'random'
-      ? 'random'
-      : mode === 'difficulty-ascending'
-        ? 'difficulty-ascending'
-        : 'sequential'
-
-  if (!mode) {
-    return undefined
-  }
-
-  const questionIds = value.questionIds
-  const answers: PracticeSession['answers'] = {}
-
-  if (isRecord(value.answers)) {
-    Object.entries(value.answers).forEach(([questionId, answer]) => {
-      if (
-        questionIds.includes(questionId) &&
-        isPracticeAnswer(answer)
-      ) {
-        answers[questionId] = answer
-      }
-    })
-  }
-
-  const submittedAnswers = Object.values(answers).filter(
-    (answer) => answer.submitted,
-  )
-
-  return {
-    id: value.id,
-    bankId: value.bankId,
-    mode,
-    questionIds,
-    answers,
-    currentIndex: Math.min(
-      value.currentIndex,
-      questionIds.length - 1,
-    ),
-    totalCount: questionIds.length,
-    answeredCount: submittedAnswers.length,
-    correctCount: submittedAnswers.filter((answer) => answer.isCorrect)
-      .length,
-    orderStrategy,
-    startedAt: value.startedAt,
-    updatedAt: value.updatedAt,
-    finishedAt:
-      typeof value.finishedAt === 'string'
-        ? value.finishedAt
-        : undefined,
-  }
-}
-
-function isPracticeSettings(value: unknown): value is PracticeSettings {
-  return (
-    isRecord(value) &&
-    isPracticeMode(value.mode) &&
-    typeof value.chapter === 'string' &&
-    typeof value.tag === 'string' &&
-    typeof value.onlyUnpracticed === 'boolean' &&
-    typeof value.onlyMistakes === 'boolean'
-  )
-}
-
-function normalizePracticeSettings(
-  value: unknown,
-): Record<string, PracticeSettings> {
-  if (!isRecord(value)) {
-    return {}
-  }
-
-  const settings: Record<string, PracticeSettings> = {}
-
-  Object.entries(value).forEach(([bankId, bankSettings]) => {
-    if (isPracticeSettings(bankSettings)) {
-      settings[bankId] = bankSettings
-    }
-  })
-
-  return settings
-}
-
-export function createDefaultLocalData(): QuizNestLocalData {
-  return {
-    version: 1,
-    attempts: [],
-    mistakes: [],
-    sessions: [],
-    theme: 'light',
-    answerSubmissionMode: 'manual',
-    practiceSettings: {},
-  }
-}
-
-export function loadLocalData(): QuizNestLocalData {
+export function loadStorageState(
+  storage: StorageLike = localStorage,
+): StorageState {
   try {
-    const rawData = localStorage.getItem(QUIZNEST_STORAGE_KEY)
-
-    if (!rawData) {
-      return createDefaultLocalData()
-    }
-
-    const parsed: unknown = JSON.parse(rawData)
-
-    if (!isRecord(parsed) || parsed.version !== 1) {
-      return createDefaultLocalData()
-    }
-
+    const rawV3 = storage.getItem(V3_STORAGE_KEY)
+    if (rawV3 !== null)
+      return {
+        data: validateLocalDataV3(JSON.parse(rawV3)),
+        error: null,
+        locked: false,
+      }
+    const rawV2 = storage.getItem(V2_STORAGE_KEY)
+    const rawV1 = rawV2 === null ? storage.getItem(V1_STORAGE_KEY) : null
+    if (rawV2 === null && rawV1 === null)
+      return { data: createDefaultLocalData(), error: null, locked: false }
+    const parsed = JSON.parse(rawV2 ?? rawV1!)
+    if (
+      !isRecord(parsed) ||
+      !Array.isArray(parsed.attempts) ||
+      !Array.isArray(parsed.sessions) ||
+      !Array.isArray(parsed.mistakes) ||
+      !isRecord(parsed.practiceSettings)
+    )
+      throw new Error('旧数据不完整')
+    const legacy =
+      rawV2 !== null ? normalizeLocalDataV2(parsed) : migrateV1ToV2(parsed)
+    if (!legacy) throw new Error('数据版本未知或格式损坏')
+    const data = validateLocalDataV3(migrateV2ToV3(legacy))
+    const saved = saveLocalData(data, storage)
     return {
-      version: 1,
-      attempts: Array.isArray(parsed.attempts)
-        ? parsed.attempts.filter(isAttempt)
-        : [],
-      mistakes: Array.isArray(parsed.mistakes)
-        ? parsed.mistakes.filter(isMistakeRecord)
-        : [],
-      sessions: Array.isArray(parsed.sessions)
-        ? parsed.sessions
-            .map(normalizeSession)
-            .filter(
-              (session): session is PracticeSession =>
-                session !== undefined,
-            )
-        : [],
-      theme: parsed.theme === 'dark' ? 'dark' : 'light',
-      answerSubmissionMode:
-        parsed.answerSubmissionMode === 'immediate'
-          ? 'immediate'
-          : 'manual',
-      practiceSettings: normalizePracticeSettings(
-        parsed.practiceSettings,
-      ),
+      data,
+      error: saved
+        ? null
+        : '旧数据已在内存中迁移，但保存失败。请重试或导出备份；原始数据仍保留。',
+      locked: false,
     }
   } catch {
-    return createDefaultLocalData()
+    return {
+      data: createDefaultLocalData(),
+      error:
+        '无法读取本地数据。原始内容未被覆盖，请先下载原始数据，再恢复有效备份。',
+      locked: true,
+    }
   }
 }
 
-export function saveLocalData(data: QuizNestLocalData) {
-  localStorage.setItem(QUIZNEST_STORAGE_KEY, JSON.stringify(data))
+export function loadLocalData(storage: StorageLike = localStorage) {
+  return loadStorageState(storage).data
 }
-
-export function removeLocalData() {
-  localStorage.removeItem(QUIZNEST_STORAGE_KEY)
+export function saveLocalData(
+  data: LocalDataV3,
+  storage: StorageLike = localStorage,
+) {
+  try {
+    storage.setItem(V3_STORAGE_KEY, JSON.stringify(data))
+    return true
+  } catch {
+    return false
+  }
+}
+export function removeLocalData(storage: StorageLike = localStorage) {
+  let removed = true
+  for (const key of [V3_STORAGE_KEY, V2_STORAGE_KEY, V1_STORAGE_KEY]) {
+    try {
+      storage.removeItem(key)
+    } catch {
+      removed = false
+    }
+  }
+  return removed
+}
+export function readRawStorage(storage: StorageLike = localStorage) {
+  return Object.fromEntries(
+    [V3_STORAGE_KEY, V2_STORAGE_KEY, V1_STORAGE_KEY].map((key) => [
+      key,
+      storage.getItem(key),
+    ]),
+  )
 }

@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
-import { OptionButton } from '../components/OptionButton'
-import type { OptionState } from '../components/OptionButton'
+import { submissionLabels } from '../types/quiz'
+import { QuestionIndex } from '../components/QuestionIndex'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { OptionButton, type OptionState } from '../components/OptionButton'
 import { QuestionCard } from '../components/QuestionCard'
 import type {
   AnswerSubmissionMode,
@@ -9,16 +10,13 @@ import type {
   Question,
   QuestionBank,
 } from '../types/quiz'
-import { getQuestionDifficulty } from '../utils/difficulty'
-
+import { getPracticeSessionProgress, resolveSessionQuestions } from '../utils/practice'
 export interface PracticePageProps {
   bank: QuestionBank
-  questions: Question[]
+  bankQuestions: Question[]
   session: PracticeSession
   mistakes: MistakeRecord[]
   submissionMode: AnswerSubmissionMode
-  onExit: () => void
-  onSubmissionModeChange: (mode: AnswerSubmissionMode) => void
   onSelectChoice: (questionId: string, choiceId: string) => void
   onSubmitAnswer: (question: Question, choiceId: string) => void
   onNavigate: (index: number) => void
@@ -26,352 +24,278 @@ export interface PracticePageProps {
   onMarkMastered: (questionId: string) => void
 }
 
-const modeLabels = {
-  sequential: '顺序练习',
-  random: '随机练习',
-  'difficulty-ascending': '难度递增',
-  'mistake-review': '错题复习',
-}
-
 export function PracticePage({
-  bank,
-  questions,
+  bankQuestions,
   session,
   mistakes,
   submissionMode,
-  onExit,
-  onSubmissionModeChange,
   onSelectChoice,
   onSubmitAnswer,
   onNavigate,
   onFinish,
   onMarkMastered,
 }: PracticePageProps) {
-  const [hiddenExplanationQuestionId, setHiddenExplanationQuestionId] =
-    useState<string | null>(null)
+  const { questionIds } = session
+  const questions = useMemo(
+    () => resolveSessionQuestions(bankQuestions, questionIds),
+    [bankQuestions, questionIds],
+  )
+  const [hiddenExplanation, setHiddenExplanation] = useState<string | null>(
+    null,
+  )
+  const stage = useRef<HTMLDivElement>(null)
   const question = questions[session.currentIndex]
   const answer = question ? session.answers[question.id] : undefined
-  const selectedChoiceId = answer?.selectedChoiceId ?? null
-  const submitted = answer?.submitted ?? false
-  const allAnswered =
-    session.totalCount > 0 &&
-    session.answeredCount === session.totalCount
-  const completionRate =
-    session.totalCount === 0
-      ? 0
-      : Math.round((session.answeredCount / session.totalCount) * 100)
-  const currentCorrectRate =
-    session.answeredCount === 0
-      ? null
-      : Math.round((session.correctCount / session.answeredCount) * 100)
-
-  function selectChoice(choiceId: string) {
-    if (!question || submitted) {
-      return
+  const progress = getPracticeSessionProgress(session)
+  const submitted = Boolean(answer?.submitted)
+  const correct = Boolean(answer?.isCorrect)
+  const selected = answer?.selectedChoiceId ?? null
+  const explanationVisible = submitted && hiddenExplanation !== question?.id
+  const currentMistake = mistakes.find((m) => m.questionId === question?.id)
+  const sequence = useRef<{ id: string; time: number; count: number } | null>(null)
+  function choose(id: string, pointer = false) {
+    if (!question || submitted) return
+    let submit = submissionMode === 'immediate'
+    if (pointer && (submissionMode === 'double' || submissionMode === 'triple')) {
+      const now = performance.now()
+      const previous = sequence.current
+      const count = previous?.id === id && now - previous.time <= 500 ? previous.count + 1 : 1
+      submit = count >= (submissionMode === 'double' ? 2 : 3)
+      sequence.current = submit ? null : { id, time: now, count }
+    } else {
+      sequence.current = null
     }
-
-    onSelectChoice(question.id, choiceId)
-
-    if (submissionMode === 'immediate') {
-      onSubmitAnswer(question, choiceId)
-    }
+    if (submit) onSubmitAnswer(question, id)
+    else onSelectChoice(question.id, id)
   }
-
-  function moveBackward() {
-    if (session.currentIndex > 0) {
-      onNavigate(session.currentIndex - 1)
-    }
-  }
-
-  function moveForward() {
-    if (session.currentIndex < questions.length - 1) {
+  function forward() {
+    if (session.currentIndex < questions.length - 1)
       onNavigate(session.currentIndex + 1)
-      return
-    }
-
-    if (allAnswered) {
-      onFinish()
-      return
-    }
-
-    const unansweredIndex = questions.findIndex(
-      (item) => !session.answers[item.id]?.submitted,
-    )
-
-    if (unansweredIndex >= 0) {
-      onNavigate(unansweredIndex)
+    else if (progress.isComplete) onFinish()
+    else {
+      const next = questions.findIndex(
+        (q, index) =>
+          index !== session.currentIndex && !session.answers[q.id]?.submitted,
+      )
+      if (next >= 0) onNavigate(next)
     }
   }
-
   useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
+    sequence.current = null
+    stage.current?.focus({ preventScroll: true })
+    window.scrollTo(0, 0)
+  }, [session.currentIndex])
+  useEffect(() => {
+    function keyboard(event: KeyboardEvent) {
+      const target = event.target as HTMLElement
       if (
-        event.target instanceof HTMLInputElement ||
-        event.target instanceof HTMLSelectElement ||
-        event.target instanceof HTMLTextAreaElement
-      ) {
+        document.querySelector('dialog[open]') ||
+        event.repeat ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        target.closest('input, textarea, select, summary, [role=listbox]') ||
+        target.isContentEditable ||
+        (target.closest('button') && !target.closest('.option-button'))
+      )
         return
-      }
-
       const key = event.key.toLowerCase()
-      const numericIndex = Number(key) - 1
-      const letterIndex = ['a', 'b', 'c', 'd'].indexOf(key)
-      const choiceIndex =
-        numericIndex >= 0 && numericIndex <= 3
-          ? numericIndex
-          : letterIndex
-
+      const number = /^[1-9]$/.test(key) ? Number(key) - 1 : -1
+      const letter = /^[a-l]$/.test(key) ? key.charCodeAt(0) - 97 : -1
+      const index = number >= 0 ? number : letter
       if (
-        choiceIndex >= 0 &&
-        choiceIndex < (question?.choices.length ?? 0) &&
         question &&
-        !submitted
+        !submitted &&
+        index >= 0 &&
+        index < question.choices.length
       ) {
         event.preventDefault()
-        selectChoice(question.choices[choiceIndex].id)
-        return
-      }
-
-      if (key === 'enter' && question) {
+        choose(question.choices[index].id)
+      } else if (key === 'enter') {
         event.preventDefault()
-
-        if (!submitted && selectedChoiceId) {
-          onSubmitAnswer(question, selectedChoiceId)
-        } else if (submitted) {
-          moveForward()
-        }
-        return
-      }
-
-      if (key === 'arrowleft') {
+        if (submitted) forward()
+        else if (question && selected && submissionMode !== 'immediate')
+          onSubmitAnswer(question, selected)
+      } else if (key === 'arrowleft' && session.currentIndex > 0) {
         event.preventDefault()
-        moveBackward()
-      }
-
-      if (key === 'arrowright') {
+        onNavigate(session.currentIndex - 1)
+      } else if (key === 'arrowright') {
         event.preventDefault()
-        moveForward()
-      }
-
-      if (key === 'r' && submitted && question) {
+        forward()
+      } else if (key === 'r' && submitted && question) {
         event.preventDefault()
-        setHiddenExplanationQuestionId((current) =>
+        setHiddenExplanation((current) =>
           current === question.id ? null : question.id,
         )
       }
     }
-
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
+    window.addEventListener('keydown', keyboard)
+    return () => window.removeEventListener('keydown', keyboard)
   })
-
-  if (!question) {
+  if (!question)
     return (
-      <section className="page">
+      <div className="empty-state">
         <h1>练习题目不可用</h1>
-        <p>这组练习中的题目可能已被移除，请返回后重新开始。</p>
-        <button type="button" onClick={onExit}>
-          返回题库主页
-        </button>
-      </section>
+        <p>请退出本轮后重新开始。</p>
+      </div>
     )
+  function optionState(id: string): OptionState {
+    if (!submitted) return 'default'
+    if (question.answerChoiceIds.includes(id)) return 'correct'
+    return id === selected ? 'incorrect' : 'dimmed'
   }
-
-  const isCorrect = submitted && Boolean(answer?.isCorrect)
-  const correctChoice = question.choices.find((choice) =>
-    question.answerChoiceIds.includes(choice.id),
-  )
-  const difficulty = getQuestionDifficulty(
-    question,
-    session.currentIndex,
-    questions.length,
-  )
-  const currentMistake = mistakes.find(
-    (mistake) => mistake.questionId === question.id,
-  )
-  const explanationVisible =
-    submitted && hiddenExplanationQuestionId !== question.id
-
-  function getOptionState(choiceId: string): OptionState {
-    if (!submitted) {
-      return 'default'
-    }
-
-    if (question.answerChoiceIds.includes(choiceId)) {
-      return 'correct'
-    }
-
-    if (choiceId === selectedChoiceId) {
-      return 'incorrect'
-    }
-
-    return 'default'
-  }
-
   return (
-    <section className="page practice-page">
-      <div className="practice-header">
-        <div>
-          <p className="eyebrow">{modeLabels[session.mode]}</p>
-          <h1>{bank.name}</h1>
-        </div>
-        <div className="practice-header-actions">
-          <label className="submission-mode-setting">
-            <span>答题提交方式</span>
-            <select
-              value={submissionMode}
-              onChange={(event) =>
-                onSubmissionModeChange(
-                  event.target.value as AnswerSubmissionMode,
-                )
-              }
-            >
-              <option value="immediate">选择选项后立即提交</option>
-              <option value="manual">选择选项后手动提交</option>
-            </select>
-          </label>
-          <button className="text-button" type="button" onClick={onExit}>
-            保存并退出
-          </button>
-        </div>
-      </div>
-
-      <section className="practice-status" aria-label="练习状态">
-        <div className="practice-status-item">
-          <span>当前题目</span>
-          <strong>
-            {session.currentIndex + 1} / {session.totalCount}
-          </strong>
-        </div>
-        <div className="practice-status-item">
-          <span>已完成</span>
-          <strong>{session.answeredCount} 题</strong>
-        </div>
-        <div className="practice-status-progress">
-          <div>
-            <span>做题进度</span>
-            <strong>{completionRate}%</strong>
-          </div>
-          <div
-            className="progress-track"
-            role="progressbar"
-            aria-label="已提交题目进度"
-            aria-valuemin={0}
-            aria-valuemax={session.totalCount}
-            aria-valuenow={session.answeredCount}
-          >
-            <span style={{ width: `${completionRate}%` }} />
-          </div>
-        </div>
-        <div className="practice-status-item">
-          <span>当前正确率</span>
-          <strong>
-            {currentCorrectRate === null ? '—' : `${currentCorrectRate}%`}
-          </strong>
-        </div>
-      </section>
-
-      <QuestionCard question={question} difficulty={difficulty} />
-
-      <div className="option-list" aria-label="答案选项">
-        {question.choices.map((choice, index) => (
-          <OptionButton
-            key={choice.id}
-            choice={choice}
-            shortcutLabel={String.fromCharCode(65 + index)}
-            selected={choice.id === selectedChoiceId}
-            disabled={submitted}
-            state={getOptionState(choice.id)}
-            onSelect={selectChoice}
-          />
-        ))}
-      </div>
-
-      <div className="practice-actions">
-        <button
-          className="secondary-button"
-          type="button"
-          disabled={session.currentIndex === 0}
-          onClick={moveBackward}
-        >
-          上一题
-        </button>
-
-        {!submitted && submissionMode === 'manual' ? (
-          <button
-            type="button"
-            disabled={selectedChoiceId === null}
-            onClick={() => {
-              if (selectedChoiceId) {
-                onSubmitAnswer(question, selectedChoiceId)
-              }
-            }}
-          >
-            提交答案
-          </button>
-        ) : !submitted ? (
-          <span className="immediate-submit-hint">
-            选择选项后将立即提交
+    <div className="practice-layout">
+      <div
+        key={question.id}
+        className="practice-question-stage"
+        ref={stage}
+        tabIndex={-1}
+      >
+        <div className="question-position">
+          <span>
+            第 {session.currentIndex + 1} 题{' '}
+            <span className="muted">/ {questions.length}</span>
           </span>
-        ) : (
-          <button type="button" onClick={moveForward}>
-            {session.currentIndex < questions.length - 1
-              ? '下一题'
-              : allAnswered
-                ? '完成练习'
-                : '前往未答题'}
-          </button>
-        )}
-      </div>
-
-      {submitted && (
-        <div
-          className={`answer-feedback ${isCorrect ? 'feedback-correct' : 'feedback-incorrect'}`}
-          role="status"
-        >
-          <h2>{isCorrect ? '回答正确' : '回答错误'}</h2>
-          {!isCorrect && correctChoice && (
-            <p>
-              正确答案：<strong>{correctChoice.content}</strong>
-            </p>
-          )}
-
-          <button
-            className="text-button explanation-toggle"
-            type="button"
-            onClick={() =>
-              setHiddenExplanationQuestionId((current) =>
-                current === question.id ? null : question.id,
-              )
-            }
-          >
-            {explanationVisible ? '隐藏解析（R）' : '显示解析（R）'}
-          </button>
-
-          {explanationVisible && (
-            <p className="explanation">{question.explanation}</p>
-          )}
-
-          {session.mode === 'mistake-review' && isCorrect && (
-            <button
-              className="secondary-button"
-              type="button"
-              disabled={Boolean(currentMistake?.masteredAt)}
-              onClick={() => onMarkMastered(question.id)}
-            >
-              {currentMistake?.masteredAt
-                ? '已标记为掌握'
-                : '标记为已掌握'}
-            </button>
-          )}
+          <span>{submissionLabels[submissionMode]}</span>
         </div>
-      )}
+        <QuestionCard question={question} difficulty={question.difficulty} />
+        <div
+          className="option-list"
+          role="group"
+          aria-labelledby="practice-question-title"
+        >
+          {question.choices.map((choice, index) => (
+            <OptionButton
+              key={choice.id}
+              choice={choice}
+              shortcutLabel={String.fromCharCode(65 + index)}
+              selected={choice.id === selected}
+              disabled={submitted}
+              state={optionState(choice.id)}
+              onSelect={choose}
+            />
+          ))}
+        </div>
+        {submitted && (
+          <section
+            className={`answer-feedback ${correct ? 'feedback-correct' : 'feedback-incorrect'}`}
+            role="status"
+          >
+            <div className="feedback-heading">
+              <h2>{correct ? '回答正确' : '回答错误'}</h2>
+              {!correct && (
+                <p>
+                  正确答案：
+                  <strong>
+                    {
+                      question.choices.find((c) =>
+                        question.answerChoiceIds.includes(c.id),
+                      )?.content
+                    }
+                  </strong>
+                </p>
+              )}
+            </div>
+            <div className="explanation-heading">
+              <h3>解析</h3>
+              <button
+                type="button"
+                className="text-button"
+                aria-expanded={explanationVisible}
+                aria-controls={`explanation-${question.id}`}
+                onClick={() =>
+                  setHiddenExplanation((current) =>
+                    current === question.id ? null : question.id,
+                  )
+                }
+              >
+                {explanationVisible ? '隐藏解析' : '显示解析'}
+              </button>
+            </div>
+            {explanationVisible && (
+              <p className="explanation" id={`explanation-${question.id}`}>
+                {question.explanation || '暂无解析'}
+              </p>
+            )}
+            {session.settings.source === 'mistakes' && correct && (
+              <button
+                type="button"
+                className="secondary-button mastered-button"
+                disabled={Boolean(currentMistake?.masteredAt)}
+                onClick={() => onMarkMastered(question.id)}
+              >
+                {currentMistake?.masteredAt ? '已标记为掌握' : '标记为已掌握'}
+              </button>
+            )}
+          </section>
+        )}
 
-      <p className="keyboard-help">
-        {submissionMode === 'immediate'
-          ? '快捷键：1-4 或 A-D 选择并提交，Enter 下一题，←/→ 切题，R 显示或隐藏解析'
-          : '快捷键：1-4 或 A-D 选择，Enter 提交/下一题，←/→ 切题，R 显示或隐藏解析'}
-      </p>
-    </section>
+      </div>
+      <aside className="answer-sheet">
+        <h2>答题进度</h2>
+        <div className="session-progress">
+          <strong>
+            {progress.answeredCount}
+            <span> / {progress.totalCount}</span>
+          </strong>
+          <span>已提交</span>
+        </div>
+        <div
+          className="progress-track"
+          role="progressbar"
+          aria-label="本轮提交进度"
+          aria-valuemin={0}
+          aria-valuemax={progress.totalCount}
+          aria-valuenow={progress.answeredCount}
+        >
+          <span style={{ width: `${progress.completionRate}%` }} />
+        </div>
+        <QuestionIndex questions={questions} session={session} onNavigate={onNavigate} />
+        <div className="index-legend">
+          <span>未答</span>
+          <span className="correct-copy">答对</span>
+          <span className="danger-text">答错</span>
+        </div>
+        <dl className="session-results">
+          <div>
+            <dt>答对</dt>
+            <dd>{progress.correctCount}</dd>
+          </div>
+          <div>
+            <dt>答错</dt>
+            <dd>{progress.answeredCount - progress.correctCount}</dd>
+          </div>
+          <div>
+            <dt>本轮正确率</dt>
+            <dd>
+              {progress.correctRate === null ? '—' : `${progress.correctRate}%`}
+            </dd>
+          </div>
+        </dl>
+        <p className="keyboard-help">
+          1–9 或 A–L 选择
+          <br />
+          Enter 提交或继续 · ← → 切题
+          <br />R 显示或隐藏解析
+        </p>
+      </aside>
+      <nav className="practice-actions" aria-label="题目操作">
+        <button type="button" className="secondary-button" disabled={session.currentIndex === 0}
+          onClick={event => { if (event.detail < 2) onNavigate(session.currentIndex - 1) }}>上一题</button>
+        {!submitted && submissionMode !== 'immediate' ? (
+          <button type="button" disabled={!selected}
+            onClick={() => selected && onSubmitAnswer(question, selected)}>提交答案</button>
+        ) : submitted && session.currentIndex === questions.length - 1 ? (
+          <button type="button" onClick={forward}>{progress.isComplete ? '完成练习' : '前往未答题'}</button>
+        ) : (
+          <span className="practice-page-count" aria-label="当前题号">
+            {session.currentIndex + 1} / {questions.length}
+          </span>
+        )}
+        <button type="button" className="secondary-button" disabled={session.currentIndex >= questions.length - 1}
+          onClick={event => { if (event.detail < 2) onNavigate(session.currentIndex + 1) }}>下一题</button>
+      </nav>
+    </div>
   )
 }
