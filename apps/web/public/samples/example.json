@@ -1,0 +1,19 @@
+{
+  "format": "quiznest.question-bank",
+  "version": 1,
+  "bank": { "id": "learning-demo", "name": "学习方法", "description": "一份可以修改后导入的 JSON 单选题库。", "tags": ["示例", "学习"] },
+  "questions": [
+    {
+      "id": "learning-1", "bankId": "learning-demo", "type": "single-choice",
+      "content": "哪一种学习方式更有助于检查自己是否理解了知识？",
+      "choices": [{ "id": "a", "content": "只反复阅读" }, { "id": "b", "content": "尝试不用笔记解释知识" }, { "id": "c", "content": "只看标题" }, { "id": "d", "content": "跳过练习" }],
+      "answerChoiceIds": ["b"], "explanation": "主动回忆和解释能帮助发现理解中的缺口。", "difficulty": "easy", "chapter": "主动回忆", "tags": ["方法"]
+    },
+    {
+      "id": "learning-2", "bankId": "learning-demo", "type": "single-choice",
+      "content": "遇到一道错题时，下一步更适合做什么？",
+      "choices": [{ "id": "a", "content": "记住选项位置" }, { "id": "b", "content": "忽略原因" }, { "id": "c", "content": "理解解析，并在之后重新作答" }, { "id": "d", "content": "删除所有笔记" }],
+      "answerChoiceIds": ["c"], "explanation": "理解错误原因，再次练习，比仅记住答案更有帮助。", "tags": ["方法"]
+    }
+  ]
+}
