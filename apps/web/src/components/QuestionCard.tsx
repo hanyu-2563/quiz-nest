@@ -1,24 +1,29 @@
 import type { Difficulty, Question } from '../types/quiz'
 
-import { chapterOf, difficultyLabels } from '../utils/questionFilters'
+const difficultyLabels: Record<Difficulty, string> = {
+  easy: '简单',
+  medium: '中等',
+  hard: '困难',
+}
 
 export interface QuestionCardProps {
   question: Question
-  difficulty?: Difficulty
+  difficulty: Difficulty
 }
 
-export function QuestionCard({ question, difficulty }: QuestionCardProps) {
+export function QuestionCard({
+  question,
+  difficulty,
+}: QuestionCardProps) {
   return (
-    <article
-      className="question-card"
-      aria-labelledby="practice-question-title"
-    >
+    <article className="question-card">
       <div className="question-meta">
-        <span>单选题</span>
-        <span>{chapterOf(question)}</span>
-        <span>{difficultyLabels[difficulty ?? 'unrated']}</span>
+        <span>{question.chapter}</span>
+        <span className={`difficulty difficulty-${difficulty}`}>
+          {difficultyLabels[difficulty]}
+        </span>
       </div>
-      <h1 id="practice-question-title">{question.content}</h1>
+      <h2>{question.content}</h2>
     </article>
   )
 }

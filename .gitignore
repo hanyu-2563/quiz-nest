@@ -20,7 +20,3 @@ node_modules/
 
 # Logs
 *.log
-
-# Browser verification artifacts
-.playwright-cli/
-output/

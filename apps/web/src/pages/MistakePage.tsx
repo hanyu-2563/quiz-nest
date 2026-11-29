@@ -1,115 +1,109 @@
-import { useState } from 'react'
-import type { MistakeRecord, Question, QuestionBank } from '../types/quiz'
+import type {
+  MistakeRecord,
+  Question,
+  QuestionBank,
+} from '../types/quiz'
 import { formatDate } from '../utils/date'
+
 export interface MistakePageProps {
   bank: QuestionBank
   questions: Question[]
   mistakes: MistakeRecord[]
+  onBack: () => void
   onStartReview: () => void
 }
+
+function summarizeQuestion(content: string) {
+  return content.length > 72 ? `${content.slice(0, 72)}…` : content
+}
+
 export function MistakePage({
+  bank,
   questions,
   mistakes,
+  onBack,
   onStartReview,
 }: MistakePageProps) {
-  const [filter, setFilter] = useState<'pending' | 'mastered'>('pending')
-  const [query, setQuery] = useState('')
-  const pending = mistakes.filter((m) => !m.masteredAt).length
-  const visible = [...mistakes]
-    .sort((a, b) => b.lastMistakenAt.localeCompare(a.lastMistakenAt))
+  const mistakeItems = [...mistakes]
+    .sort((left, right) =>
+      right.lastMistakenAt.localeCompare(left.lastMistakenAt),
+    )
     .map((mistake) => ({
       mistake,
-      question: questions.find((q) => q.id === mistake.questionId),
+      question: questions.find(
+        (question) => question.id === mistake.questionId,
+      ),
     }))
-    .filter((item): item is { mistake: MistakeRecord; question: Question } =>
-      Boolean(item.question),
-    )
     .filter(
-      ({ mistake, question }) =>
-        Boolean(mistake.masteredAt) === (filter === 'mastered') &&
-        question.content.includes(query),
+      (
+        item,
+      ): item is { mistake: MistakeRecord; question: Question } =>
+        Boolean(item.question),
     )
+  const activeMistakeCount = mistakes.filter(
+    (mistake) => !mistake.masteredAt,
+  ).length
+
   return (
-    <section className="mistake-page">
-      <div className="list-toolbar">
-        <div className="filter-tabs" role="group" aria-label="错题状态">
-          <button
-            type="button"
-            aria-pressed={filter === 'pending'}
-            onClick={() => setFilter('pending')}
-          >
-            待复习<span>{pending}</span>
-          </button>
-          <button
-            type="button"
-            aria-pressed={filter === 'mastered'}
-            onClick={() => setFilter('mastered')}
-          >
-            已掌握<span>{mistakes.length - pending}</span>
-          </button>
-        </div>
-        <div className="toolbar-actions">
-          <input
-            type="search"
-            aria-label="搜索错题"
-            placeholder="搜索题干"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          <button type="button" disabled={!pending} onClick={onStartReview}>
-            开始错题复习
-          </button>
-        </div>
+    <section className="page">
+      <button className="text-button" type="button" onClick={onBack}>
+        返回题库主页
+      </button>
+
+      <div className="page-heading">
+        <p className="eyebrow">错题本</p>
+        <h1>{bank.name}</h1>
+        <p>
+          共 {mistakeItems.length} 道错题，其中 {activeMistakeCount}{' '}
+          道尚未掌握。
+        </p>
       </div>
-      <div className="mistake-rows">
-        {visible.map(({ mistake, question }) => (
-          <details className="mistake-row" key={mistake.id}>
-            <summary>
-              <div>
-                <h2>{question.content}</h2>
-                <p>
-                  {question.chapter || '未分类'} · 错误 {mistake.mistakeCount}{' '}
-                  次 · 最近错误{' '}
-                  {formatDate(mistake.lastMistakenAt, '', {
-                    month: 'numeric',
-                    day: 'numeric',
-                  })}
-                </p>
-              </div>
-              <span className="text-button">查看解析</span>
-            </summary>
-            <div className="mistake-detail">
-              <p>
-                正确答案：
-                <strong>
-                  {
-                    question.choices.find((c) =>
-                      question.answerChoiceIds.includes(c.id),
-                    )?.content
-                  }
-                </strong>
-              </p>
-              <p>{question.explanation || '暂无解析'}</p>
-            </div>
-          </details>
-        ))}
-      </div>
-      {!visible.length && (
+
+      <button
+        type="button"
+        disabled={activeMistakeCount === 0}
+        onClick={onStartReview}
+      >
+        开始错题复习
+      </button>
+
+      {mistakeItems.length === 0 ? (
         <div className="empty-state">
-          <h2>
-            {query
-              ? '没有匹配的错题'
-              : filter === 'pending'
-                ? '没有待复习错题'
-                : '暂无已掌握错题'}
-          </h2>
-          <p>
-            {query
-              ? '试试其他搜索词。'
-              : filter === 'pending'
-                ? '答错的题目会自动收集到这里。'
-                : '在错题复习中答对后，可以标记为已掌握。'}
-          </p>
+          <h2>还没有错题</h2>
+          <p>答错的题目会自动出现在这里。</p>
+        </div>
+      ) : (
+        <div className="mistake-list">
+          {mistakeItems.map(({ mistake, question }) => (
+            <article className="mistake-item" key={mistake.id}>
+              <div>
+                <span
+                  className={
+                    mistake.masteredAt
+                      ? 'status-badge mastered'
+                      : 'status-badge pending'
+                  }
+                >
+                  {mistake.masteredAt ? '已掌握' : '待复习'}
+                </span>
+                <h2>{summarizeQuestion(question.content)}</h2>
+              </div>
+              <dl>
+                <div>
+                  <dt>错误次数</dt>
+                  <dd>{mistake.mistakeCount}</dd>
+                </div>
+                <div>
+                  <dt>最近错误</dt>
+                  <dd>{formatDate(mistake.lastMistakenAt, '')}</dd>
+                </div>
+                <div>
+                  <dt>章节</dt>
+                  <dd>{question.chapter ?? '未分类'}</dd>
+                </div>
+              </dl>
+            </article>
+          ))}
         </div>
       )}
     </section>

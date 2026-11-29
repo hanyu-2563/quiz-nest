@@ -1,16 +1,14 @@
-import { matchesCategory } from './questionFilters'
 import type {
   Attempt,
   BankStatistics,
-  Difficulty,
   MistakeRecord,
-  PracticeAnswer,
+  OrderStrategy,
+  PracticeMode,
   PracticeSession,
   PracticeSettings,
   Question,
 } from '../types/quiz'
 import { getQuestionDifficulty } from './difficulty'
-import type { QuizNestLocalData } from './storage'
 
 function createId(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`
@@ -29,45 +27,16 @@ function shuffleQuestions(questions: Question[]) {
   return shuffled
 }
 
-function practiceQuestionFilter(
-  settings: PracticeSettings,
-  attempts: Attempt[],
-  mistakes: MistakeRecord[],
-) {
-  const practiced = settings.source === 'unpracticed'
-    ? new Set(attempts.map((attempt) => attempt.questionId))
-    : undefined
-  const mistakesToReview = settings.source === 'mistakes'
-    ? new Set(mistakes.filter((m) => !m.masteredAt).map((m) => m.questionId))
-    : undefined
-
-  return (question: Question) => {
-    if (!matchesCategory(question, settings.chapter, settings.difficulty)) {
-      return false
-    }
-
-    if (settings.tag && !question.tags.includes(settings.tag)) {
-      return false
-    }
-
-    if (practiced?.has(question.id)) return false
-    if (mistakesToReview && !mistakesToReview.has(question.id)) return false
-    return true
+function getOrderStrategy(mode: PracticeMode): OrderStrategy {
+  if (mode === 'random') {
+    return 'random'
   }
-}
 
-export function countPracticeQuestions(
-  questions: Question[],
-  settings: PracticeSettings,
-  attempts: Attempt[],
-  mistakes: MistakeRecord[],
-) {
-  const matches = practiceQuestionFilter(settings, attempts, mistakes)
-  let count = 0
-  for (const question of questions) {
-    if (matches(question)) count++
+  if (mode === 'difficulty-ascending') {
+    return 'difficulty-ascending'
   }
-  return count
+
+  return 'sequential'
 }
 
 export function getPracticeQuestions(
@@ -76,47 +45,87 @@ export function getPracticeQuestions(
   attempts: Attempt[],
   mistakes: MistakeRecord[],
 ) {
-  const matches = practiceQuestionFilter(settings, attempts, mistakes)
-  if (settings.order === 'difficulty-ascending') {
-    const groups: Record<Difficulty, Question[]> = { easy: [], medium: [], hard: [] }
-    questions.forEach((question, index) => {
-      if (matches(question)) {
-        const difficulty = getQuestionDifficulty(question, index, questions.length)
-        groups[difficulty].push(question)
-      }
-    })
-    return groups.easy.concat(groups.medium, groups.hard)
-  }
-  const filtered = questions.filter(matches)
-  return settings.order === 'random' ? shuffleQuestions(filtered) : filtered
-}
+  const practicedQuestionIds = new Set(
+    attempts.map((attempt) => attempt.questionId),
+  )
+  const activeMistakeIds = new Set(
+    mistakes
+      .filter((mistake) => !mistake.masteredAt)
+      .map((mistake) => mistake.questionId),
+  )
 
-export function resolveSessionQuestions(questions: Question[], questionIds: string[]) {
-  const byId = new Map(questions.map((question) => [question.id, question]))
-  const ordered: Question[] = []
-  for (const id of questionIds) {
-    const question = byId.get(id)
-    if (question) ordered.push(question)
+  let result = questions.filter((question) => {
+    if (settings.chapter && question.chapter !== settings.chapter) {
+      return false
+    }
+
+    if (settings.tag && !question.tags.includes(settings.tag)) {
+      return false
+    }
+
+    if (
+      settings.onlyUnpracticed &&
+      practicedQuestionIds.has(question.id)
+    ) {
+      return false
+    }
+
+    if (
+      (settings.onlyMistakes || settings.mode === 'mistake-review') &&
+      !activeMistakeIds.has(question.id)
+    ) {
+      return false
+    }
+
+    return true
+  })
+
+  if (settings.mode === 'random') {
+    result = shuffleQuestions(result)
   }
-  return ordered
+
+  if (settings.mode === 'difficulty-ascending') {
+    const difficultyRank = { easy: 0, medium: 1, hard: 2 }
+    result = [...result].sort((left, right) => {
+      const leftIndex = questions.findIndex(
+        (question) => question.id === left.id,
+      )
+      const rightIndex = questions.findIndex(
+        (question) => question.id === right.id,
+      )
+
+      return (
+        difficultyRank[
+          getQuestionDifficulty(left, leftIndex, questions.length)
+        ] -
+        difficultyRank[
+          getQuestionDifficulty(right, rightIndex, questions.length)
+        ]
+      )
+    })
+  }
+
+  return result
 }
 
 export function createPracticeSession(
   bankId: string,
   questions: Question[],
-  settings: PracticeSettings,
-  startQuestionId?: string,
+  mode: PracticeMode,
 ): PracticeSession {
   const now = new Date().toISOString()
 
   return {
     id: createId('session'),
     bankId,
-    settings: { ...settings },
-    status: 'active',
+    mode,
     questionIds: questions.map((question) => question.id),
     answers: {},
-    currentIndex: startQuestionId ? Math.max(0, questions.findIndex(q => q.id === startQuestionId)) : 0,
+    currentIndex: 0,
+    totalCount: questions.length,
+    answeredCount: 0,
+    correctCount: 0,
+    orderStrategy: getOrderStrategy(mode),
     startedAt: now,
     updatedAt: now,
   }
@@ -133,214 +142,11 @@ export function createAttempt(
     sessionId: session.id,
     bankId: session.bankId,
     questionId,
-    source: session.settings.source,
-    order: session.settings.order,
+    mode: session.mode,
     selectedChoiceIds: [selectedChoiceId],
     isCorrect,
     answeredAt: new Date().toISOString(),
   }
-}
-
-function findAnswerableChoice(
-  data: QuizNestLocalData,
-  sessionId: string,
-  questionId: string,
-  choiceId: string,
-) {
-  const session = data.sessions.find((item) => item.id === sessionId)
-  if (
-    !session ||
-    session.status !== 'active' ||
-    session.answers[questionId]?.submitted ||
-    !session.questionIds.includes(questionId)
-  ) {
-    return
-  }
-
-  const question = data.questions.find(
-    (item) => item.id === questionId && item.bankId === session.bankId,
-  )
-  if (!question || !question.choices.some((choice) => choice.id === choiceId)) {
-    return
-  }
-  return { session, question }
-}
-
-export function selectPracticeChoice(
-  data: QuizNestLocalData,
-  sessionId: string,
-  questionId: string,
-  choiceId: string,
-): QuizNestLocalData {
-  const target = findAnswerableChoice(data, sessionId, questionId, choiceId)
-  if (!target || target.session.answers[questionId]?.selectedChoiceId === choiceId) {
-    return data
-  }
-
-  const { session } = target
-  const updatedSession: PracticeSession = {
-    ...session,
-    answers: {
-      ...session.answers,
-      [questionId]: { selectedChoiceId: choiceId, submitted: false },
-    },
-    updatedAt: new Date().toISOString(),
-  }
-  return {
-    ...data,
-    sessions: data.sessions.map((item) => item === session ? updatedSession : item),
-  }
-}
-
-export function submitPracticeAnswer(
-  data: QuizNestLocalData,
-  sessionId: string,
-  questionId: string,
-  choiceId: string,
-): QuizNestLocalData {
-  const target = findAnswerableChoice(data, sessionId, questionId, choiceId)
-  if (!target) return data
-  const { session, question } = target
-
-  const attempt = createAttempt(
-    session,
-    questionId,
-    choiceId,
-    question.answerChoiceIds.includes(choiceId),
-  )
-  const updatedSession: PracticeSession = {
-    ...session,
-    updatedAt: attempt.answeredAt,
-    answers: {
-      ...session.answers,
-      [questionId]: {
-        selectedChoiceId: choiceId,
-        submitted: true,
-        isCorrect: attempt.isCorrect,
-        answeredAt: attempt.answeredAt,
-      },
-    },
-  }
-  return {
-    ...data,
-    attempts: [...data.attempts, attempt],
-    mistakes: updateMistakes(data.mistakes, attempt),
-    sessions: data.sessions.map((item) =>
-      item.id === sessionId ? updatedSession : item,
-    ),
-  }
-}
-
-export interface PracticeSessionProgress {
-  totalCount: number
-  answeredCount: number
-  correctCount: number
-  isComplete: boolean
-  completionRate: number
-  correctRate: number | null
-}
-
-export function getPracticeSessionProgress(
-  session: PracticeSession,
-): PracticeSessionProgress {
-  const submittedAnswers = session.questionIds
-    .map((questionId) => session.answers[questionId])
-    .filter(
-      (answer): answer is PracticeAnswer => Boolean(answer?.submitted),
-    )
-  const totalCount = session.questionIds.length
-  const answeredCount = submittedAnswers.length
-  const correctCount = submittedAnswers.filter(
-    (answer) => answer.isCorrect,
-  ).length
-
-  return {
-    totalCount,
-    answeredCount,
-    correctCount,
-    isComplete: totalCount > 0 && answeredCount === totalCount,
-    completionRate:
-      totalCount === 0 ? 0 : Math.round((answeredCount / totalCount) * 100),
-    correctRate:
-      answeredCount === 0
-        ? null
-        : Math.round((correctCount / answeredCount) * 100),
-  }
-}
-
-export function getActivePracticeSession(
-  sessions: PracticeSession[],
-  bankId: string,
-) {
-  return sessions.find(
-    (session) => session.bankId === bankId && session.status === 'active',
-  )
-}
-
-export function startPracticeSession(
-  sessions: PracticeSession[],
-  nextSession: PracticeSession,
-  abandonedAt = new Date().toISOString(),
-) {
-  const previousSessions = sessions
-    .filter((session) => session.id !== nextSession.id)
-    .map((session) =>
-      session.bankId === nextSession.bankId && session.status === 'active'
-        ? {
-            ...session,
-            status: 'abandoned' as const,
-            updatedAt: abandonedAt,
-            finishedAt: undefined,
-            abandonedAt,
-          }
-        : session,
-    )
-
-  return [
-    ...previousSessions,
-    {
-      ...nextSession,
-      status: 'active' as const,
-      finishedAt: undefined,
-      abandonedAt: undefined,
-    },
-  ]
-}
-
-export function finishPracticeSession(
-  sessions: PracticeSession[],
-  sessionId: string,
-  finishedAt = new Date().toISOString(),
-) {
-  return sessions.map((session) =>
-    session.id === sessionId && session.status === 'active'
-      ? {
-          ...session,
-          status: 'finished' as const,
-          updatedAt: finishedAt,
-          finishedAt,
-          abandonedAt: undefined,
-        }
-      : session,
-  )
-}
-
-export function abandonPracticeSession(
-  sessions: PracticeSession[],
-  sessionId: string,
-  abandonedAt = new Date().toISOString(),
-) {
-  return sessions.map((session) =>
-    session.id === sessionId && session.status === 'active'
-      ? {
-          ...session,
-          status: 'abandoned' as const,
-          updatedAt: abandonedAt,
-          finishedAt: undefined,
-          abandonedAt,
-        }
-      : session,
-  )
 }
 
 export function updateMistakes(

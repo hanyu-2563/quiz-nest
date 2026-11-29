@@ -2,27 +2,17 @@ export type QuestionType = 'single-choice' | 'multiple-choice'
 
 export type Difficulty = 'easy' | 'medium' | 'hard'
 
-export type PracticeSource = 'all' | 'unpracticed' | 'mistakes'
-
-export type PracticeOrder =
+export type PracticeMode =
   | 'sequential'
   | 'random'
   | 'difficulty-ascending'
+  | 'mistake-review'
 
-export type PracticeSessionStatus = 'active' | 'finished' | 'abandoned'
+export type OrderStrategy = 'sequential' | 'random' | 'difficulty-ascending'
 
 export type Theme = 'light' | 'dark'
 
-export const submissionLabels = {
-  manual: '手动提交',
-  immediate: '立即提交',
-  double: '双击提交',
-  triple: '三击提交',
-} as const
-export type AnswerSubmissionMode = keyof typeof submissionLabels
-export function isSubmissionMode(value: unknown): value is AnswerSubmissionMode {
-  return typeof value === 'string' && Object.hasOwn(submissionLabels, value)
-}
+export type AnswerSubmissionMode = 'immediate' | 'manual'
 
 export interface QuestionBank {
   id: string
@@ -58,8 +48,7 @@ export interface Attempt {
   sessionId: string
   bankId: string
   questionId: string
-  source: PracticeSource
-  order: PracticeOrder
+  mode: PracticeMode
   selectedChoiceIds: string[]
   isCorrect: boolean
   answeredAt: string
@@ -87,23 +76,25 @@ export interface PracticeAnswer {
 export interface PracticeSession {
   id: string
   bankId: string
-  settings: PracticeSettings
-  status: PracticeSessionStatus
+  mode: PracticeMode
   questionIds: string[]
   answers: Record<string, PracticeAnswer>
   currentIndex: number
+  totalCount: number
+  answeredCount: number
+  correctCount: number
+  orderStrategy: OrderStrategy
   startedAt: string
   updatedAt: string
   finishedAt?: string
-  abandonedAt?: string
 }
 
 export interface PracticeSettings {
-  difficulty?: '' | Difficulty | 'unrated'
-  source: PracticeSource
-  order: PracticeOrder
+  mode: PracticeMode
   chapter: string
   tag: string
+  onlyUnpracticed: boolean
+  onlyMistakes: boolean
 }
 
 export interface BankStatistics {
