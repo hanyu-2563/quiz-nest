@@ -72,6 +72,7 @@ function App() {
     () => data.questions.filter((q) => q.bankId === selectedBankId),
     [data.questions, selectedBankId],
   )
+  const favorites = new Set(data.annotations.filter(item => item.favorite).map(item => item.questionId))
   const bankAttempts = data.attempts.filter((a) => a.bankId === selectedBankId)
   const bankMistakes = data.mistakes.filter((m) => m.bankId === selectedBankId)
   const activeSession = selectedBank
@@ -128,6 +129,7 @@ function App() {
       settings,
       bankAttempts,
       bankMistakes,
+      favorites,
     )
     if (!questions.length) {
       setNotice('没有匹配的题目，请调整练习范围。')
@@ -265,7 +267,7 @@ function App() {
     if (!selectedBank) return
     confirm(
       '清空学习数据？',
-      `删除“${selectedBank.name}”的作答、错题、会话和练习设置，题目内容保留。`,
+      `删除“${selectedBank.name}”的作答、收藏、笔记、错题、会话和练习设置，题目内容保留。`,
       () =>
         setData((current) => {
           const cleaned = removeBank(current, selectedBank.id)
@@ -487,7 +489,7 @@ function App() {
                     )}
                     settings={practiceSettings}
                     availableQuestionCount={countPracticeQuestions(
-                      selectedQuestions, practiceSettings, bankAttempts, bankMistakes,
+                      selectedQuestions, practiceSettings, bankAttempts, bankMistakes, favorites,
                     )}
                     activeSession={activeSession}
                     submissionMode={data.answerSubmissionMode}
@@ -508,6 +510,17 @@ function App() {
                   key={activeSession.id}
                   bank={selectedBank}
                   bankQuestions={selectedQuestions}
+                  annotations={data.annotations}
+                  onAnnotate={(questionId, changes) => {
+                    if (locked) return
+                    setData(current => {
+                      const prior = current.annotations.find(item => item.questionId === questionId)
+                      const updated = { questionId, favorite: false, note: '', ...prior, ...changes }
+                      const annotations = current.annotations.filter(item => item.questionId !== questionId)
+                      if (updated.favorite || updated.note) annotations.push(updated)
+                      return { ...current, annotations }
+                    })
+                  }}
                   session={activeSession}
                   mistakes={bankMistakes}
                   submissionMode={data.answerSubmissionMode}

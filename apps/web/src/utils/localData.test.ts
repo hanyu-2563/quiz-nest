@@ -253,3 +253,15 @@ describe('mistakes and statistics', () => {
     })
   })
 })
+
+it('keeps annotations in backups, excludes them from shared banks and clears them with their bank', () => {
+  const data = createDefaultLocalData()
+  const question = data.questions[0]
+  data.annotations.push({ questionId: question.id, favorite: true, note: 'sample note' })
+  data.practiceSettings[question.bankId] = { ...defaultPracticeSettings, source: 'favorites', order: 'random', randomLimit: 10 }
+  expect(parseBackup(JSON.stringify(createBackup(data)))).toEqual(data)
+  expect(JSON.stringify(exportQuestionBank(data.banks[0], data.questions))).not.toContain('sample note')
+  expect(removeBank(data, question.bankId).annotations).toEqual([])
+  expect(validateLocalDataV3({ ...data, annotations: undefined }).annotations).toEqual([])
+  expect(() => validateLocalDataV3({ ...data, annotations: [{ ...data.annotations[0], questionId: 'missing' }] })).toThrow()
+})

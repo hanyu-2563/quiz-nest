@@ -17,6 +17,7 @@ const sources: Record<PracticeSource, string> = {
   all: '全部题目',
   unpracticed: '未练习题',
   mistakes: '错题复习',
+  favorites: '收藏题',
 }
 const orders: Record<PracticeOrder, string> = {
   sequential: '顺序练习',
@@ -116,6 +117,15 @@ export function BankHome({
               }
             />
           </div>
+          {settings.order === 'random' && <label>随机抽题数量
+            <input type="number" min="1" step="1" placeholder="全部" list="random-counts"
+              value={settings.randomLimit ?? ''} onChange={event => {
+                const count = event.target.valueAsNumber
+                if (!event.target.value || (Number.isSafeInteger(count) && count > 0))
+                  onSettingsChange({ ...settings, randomLimit: event.target.value ? count : undefined })
+              }} />
+            <datalist id="random-counts"><option value="10" /><option value="20" /></datalist>
+          </label>}
           <CategoryFilters questions={questions} chapter={settings.chapter} difficulty={settings.difficulty}
             onChange={(chapter, difficulty) => onSettingsChange({ ...settings, chapter, difficulty })} />
           <div>

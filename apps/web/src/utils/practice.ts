@@ -33,6 +33,7 @@ function practiceQuestionFilter(
   settings: PracticeSettings,
   attempts: Attempt[],
   mistakes: MistakeRecord[],
+  favorites: ReadonlySet<string> = new Set(),
 ) {
   const practiced = settings.source === 'unpracticed'
     ? new Set(attempts.map((attempt) => attempt.questionId))
@@ -50,6 +51,7 @@ function practiceQuestionFilter(
       return false
     }
 
+    if (settings.source === 'favorites' && !favorites.has(question.id)) return false
     if (practiced?.has(question.id)) return false
     if (mistakesToReview && !mistakesToReview.has(question.id)) return false
     return true
@@ -61,13 +63,14 @@ export function countPracticeQuestions(
   settings: PracticeSettings,
   attempts: Attempt[],
   mistakes: MistakeRecord[],
+  favorites: ReadonlySet<string> = new Set(),
 ) {
-  const matches = practiceQuestionFilter(settings, attempts, mistakes)
+  const matches = practiceQuestionFilter(settings, attempts, mistakes, favorites)
   let count = 0
   for (const question of questions) {
     if (matches(question)) count++
   }
-  return count
+  return settings.order === 'random' && settings.randomLimit ? Math.min(count, settings.randomLimit) : count
 }
 
 export function getPracticeQuestions(
@@ -75,8 +78,9 @@ export function getPracticeQuestions(
   settings: PracticeSettings,
   attempts: Attempt[],
   mistakes: MistakeRecord[],
+  favorites: ReadonlySet<string> = new Set(),
 ) {
-  const matches = practiceQuestionFilter(settings, attempts, mistakes)
+  const matches = practiceQuestionFilter(settings, attempts, mistakes, favorites)
   if (settings.order === 'difficulty-ascending') {
     const groups: Record<Difficulty, Question[]> = { easy: [], medium: [], hard: [] }
     questions.forEach((question, index) => {
@@ -88,7 +92,8 @@ export function getPracticeQuestions(
     return groups.easy.concat(groups.medium, groups.hard)
   }
   const filtered = questions.filter(matches)
-  return settings.order === 'random' ? shuffleQuestions(filtered) : filtered
+  if (settings.order !== 'random') return filtered
+  return shuffleQuestions(filtered).slice(0, settings.randomLimit)
 }
 
 export function resolveSessionQuestions(questions: Question[], questionIds: string[]) {

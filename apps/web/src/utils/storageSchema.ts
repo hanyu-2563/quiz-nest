@@ -47,7 +47,7 @@ function isOptionalString(value: unknown) {
 export function isPracticeSource(
   value: unknown,
 ): value is PracticeSettings['source'] {
-  return value === 'all' || value === 'unpracticed' || value === 'mistakes'
+  return value === 'all' || value === 'unpracticed' || value === 'mistakes' || value === 'favorites'
 }
 
 export function isPracticeOrder(
@@ -190,6 +190,8 @@ export function normalizePracticeSettingsV2(
   return {
     source: value.source,
     order: value.order,
+    ...(typeof value.randomLimit === 'number' && Number.isSafeInteger(value.randomLimit) &&
+      value.randomLimit > 0 && { randomLimit: value.randomLimit }),
     chapter: value.chapter.trim(),
     ...((value.difficulty === 'easy' || value.difficulty === 'medium' || value.difficulty === 'hard' || value.difficulty === 'unrated') && { difficulty: value.difficulty }),
     tag: value.tag,

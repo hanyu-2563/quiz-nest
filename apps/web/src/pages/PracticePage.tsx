@@ -9,10 +9,13 @@ import type {
   PracticeSession,
   Question,
   QuestionBank,
+  QuestionAnnotation,
 } from '../types/quiz'
 import { getPracticeSessionProgress, resolveSessionQuestions } from '../utils/practice'
 export interface PracticePageProps {
   bank: QuestionBank
+  annotations: QuestionAnnotation[]
+  onAnnotate: (id: string, changes: Partial<Pick<QuestionAnnotation, 'favorite' | 'note'>>) => void
   bankQuestions: Question[]
   session: PracticeSession
   mistakes: MistakeRecord[]
@@ -25,6 +28,8 @@ export interface PracticePageProps {
 }
 
 export function PracticePage({
+  annotations,
+  onAnnotate,
   bankQuestions,
   session,
   mistakes,
@@ -45,6 +50,7 @@ export function PracticePage({
   )
   const stage = useRef<HTMLDivElement>(null)
   const question = questions[session.currentIndex]
+  const annotation = annotations.find(item => item.questionId === question?.id)
   const answer = question ? session.answers[question.id] : undefined
   const progress = getPracticeSessionProgress(session)
   const submitted = Boolean(answer?.submitted)
@@ -159,6 +165,10 @@ export function PracticePage({
           </span>
           <span>{submissionLabels[submissionMode]}</span>
         </div>
+        <button className="text-button" aria-pressed={Boolean(annotation?.favorite)}
+          onClick={() => onAnnotate(question.id, { favorite: !annotation?.favorite })}>
+          {annotation?.favorite ? '★ 已收藏' : '☆ 收藏本题'}
+        </button>
         <QuestionCard question={question} difficulty={question.difficulty} />
         <div
           className="option-list"
@@ -231,6 +241,11 @@ export function PracticePage({
           </section>
         )}
 
+        <details className="question-note">
+          <summary>我的笔记{annotation?.note ? ' · 已记录' : ''}</summary>
+          <textarea aria-label="我的笔记" placeholder="记录错因或解题思路" rows={3}
+            value={annotation?.note ?? ''} onChange={e => onAnnotate(question.id, { note: e.target.value })} />
+        </details>
       </div>
       <aside className="answer-sheet">
         <h2>答题进度</h2>

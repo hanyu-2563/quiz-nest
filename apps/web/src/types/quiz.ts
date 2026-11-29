@@ -2,7 +2,7 @@ export type QuestionType = 'single-choice' | 'multiple-choice'
 
 export type Difficulty = 'easy' | 'medium' | 'hard'
 
-export type PracticeSource = 'all' | 'unpracticed' | 'mistakes'
+export type PracticeSource = 'all' | 'unpracticed' | 'mistakes' | 'favorites'
 
 export type PracticeOrder =
   | 'sequential'
@@ -98,7 +98,14 @@ export interface PracticeSession {
   abandonedAt?: string
 }
 
+export interface QuestionAnnotation {
+  questionId: string
+  favorite: boolean
+  note: string
+}
+
 export interface PracticeSettings {
+  randomLimit?: number
   difficulty?: '' | Difficulty | 'unrated'
   source: PracticeSource
   order: PracticeOrder

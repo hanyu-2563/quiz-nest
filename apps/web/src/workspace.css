@@ -215,3 +215,18 @@ html:has(.answering-workspace) { scroll-padding-bottom: calc(76px + env(safe-are
 .theme-sample.dark { background: linear-gradient(90deg,#1f1e1c 23%,#302e2b 23%); color: #aba79f; border-color: #484540; }
 .theme-sample i, .theme-sample b { position: absolute; left: 32%; top: 30%; width: 40%; height: 5px; border-radius: 4px; background: currentColor; }
 .theme-sample b { width: 52%; top: 50%; opacity: .55; }
+
+.question-note { margin-top: 18px; color: var(--text-muted); }
+.question-note summary { cursor: pointer; }
+.question-note textarea, .settings-grid input[type="number"] {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.question-note textarea { resize: vertical; }

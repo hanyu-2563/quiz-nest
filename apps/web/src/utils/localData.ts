@@ -1,6 +1,6 @@
 import { isSubmissionMode } from '../types/quiz'
 import { mockQuestionBanks, mockQuestions } from '../data/mockData'
-import type { Question, QuestionBank } from '../types/quiz'
+import type { Question, QuestionAnnotation, QuestionBank } from '../types/quiz'
 import {
   createDefaultLocalData as createV2,
   isRecord,
@@ -13,12 +13,14 @@ export interface LocalDataV3 extends Omit<LocalDataV2, 'version'> {
   version: 3
   banks: QuestionBank[]
   questions: Question[]
+  annotations: QuestionAnnotation[]
 }
 
 export function migrateV2ToV3(data: LocalDataV2): LocalDataV3 {
   return {
     ...data,
     version: 3,
+    annotations: [],
     banks: structuredClone(mockQuestionBanks),
     questions: structuredClone(mockQuestions),
   }
@@ -92,6 +94,17 @@ export function validateLocalDataV3(value: unknown): LocalDataV3 {
     return invalid()
   const bankIds = new Set(banks.map((bank) => bank.id))
   const questionById = new Map(questions.map((q) => [q.id, q]))
+  const rawAnnotations = value.annotations === undefined ? [] : value.annotations
+  if (!Array.isArray(rawAnnotations)) return invalid()
+  const annotations: QuestionAnnotation[] = []
+  const annotatedIds = new Set<string>()
+  for (const item of rawAnnotations) {
+    if (!isRecord(item) || typeof item.questionId !== 'string' ||
+        !questionById.has(item.questionId) || annotatedIds.has(item.questionId) ||
+        typeof item.favorite !== 'boolean' || typeof item.note !== 'string') return invalid()
+    annotatedIds.add(item.questionId)
+    annotations.push({ questionId: item.questionId, favorite: item.favorite, note: item.note })
+  }
   const sessionById = new Map(
     normalized.sessions.map((session) => [session.id, session]),
   )
@@ -183,7 +196,7 @@ export function validateLocalDataV3(value: unknown): LocalDataV3 {
   }
   if (Object.keys(normalized.practiceSettings).some((id) => !bankIds.has(id)))
     return invalid()
-  return { ...normalized, version: 3, banks, questions }
+  return { ...normalized, version: 3, banks, questions, annotations }
 }
 
 export function createBackup(data: LocalDataV3) {
@@ -213,9 +226,11 @@ export function parseBackup(raw: string) {
 
 export function removeBank(data: LocalDataV3, bankId: string): LocalDataV3 {
   const practiceSettings = { ...data.practiceSettings }
+  const removedIds = new Set(data.questions.filter(q => q.bankId === bankId).map(q => q.id))
   delete practiceSettings[bankId]
   return {
     ...data,
+    annotations: data.annotations.filter(item => !removedIds.has(item.questionId)),
     banks: data.banks.filter((bank) => bank.id !== bankId),
     questions: data.questions.filter((q) => q.bankId !== bankId),
     attempts: data.attempts.filter((a) => a.bankId !== bankId),

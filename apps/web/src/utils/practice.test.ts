@@ -681,3 +681,15 @@ it('旧版无章节与混合章节导入后均支持分类', () => {
   expect(sample[1].chapter).toBe('第二章')
   expect([...chapterGroups(sample).keys()]).toEqual(['第一章', '第二章'])
 })
+
+it('samples favorite questions after filtering and caps the displayed count', () => {
+  const favorites = new Set(questions.map(q => q.id))
+  const settings = makeSettings({ source: 'favorites', order: 'random', randomLimit: 1 })
+  const result = getPracticeQuestions(questions, settings, [], [], favorites)
+  expect(result).toHaveLength(1)
+  expect(countPracticeQuestions(questions, settings, [], [], favorites)).toBe(1)
+  favorites.clear()
+  expect(getPracticeQuestions(questions, settings, [], [], favorites)).toEqual([])
+  favorites.add(questions[0].id)
+  expect(getPracticeQuestions(questions, { ...settings, randomLimit: 20 }, [], [], favorites)).toEqual([questions[0]])
+})
