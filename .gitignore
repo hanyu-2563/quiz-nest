@@ -1,4 +1,5 @@
 # AI tools
+/AGENTS.md
 .codex/
 .agents/
 
@@ -24,3 +25,14 @@ node_modules/
 # Browser verification artifacts
 .playwright-cli/
 output/
+
+# Local question banks, exported backups, and settings
+*.json
+*.jsonl
+*.ndjson
+*.backup
+*.local.*
+private/
+data/
+!apps/web/public/samples/*.json
+!samples/question-banks/**/*.json

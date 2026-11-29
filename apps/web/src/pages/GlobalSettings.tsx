@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { WorkspaceIcon } from '../components/WorkspaceIcon'
 import { submissionLabels, type AnswerSubmissionMode, type Theme } from '../types/quiz'
 
 const descriptions: Record<AnswerSubmissionMode, string> = {
@@ -19,19 +20,25 @@ export function GlobalSettings({ mode, theme, locked, backLabel, onBack, onMode,
 }) {
   const [section, setSection] = useState<'practice' | 'appearance'>('practice')
   return <section className="preferences-page">
-    <button className="text-button" onClick={onBack}>← {backLabel}</button>
-    <h1>全局设置</h1>
-    <nav className="workspace-tabs" aria-label="设置分类">
-      <button aria-current={section === 'practice' ? 'page' : undefined} onClick={() => setSection('practice')}>答题偏好</button>
-      <button aria-current={section === 'appearance' ? 'page' : undefined} onClick={() => setSection('appearance')}>外观</button>
+    <header>
+      <button className="text-button" onClick={onBack}>← {backLabel}</button>
+      <h1>全局设置</h1>
+    </header>
+    <nav className="preferences-nav" aria-label="设置分类">
+      <button aria-current={section === 'practice' ? 'page' : undefined} onClick={() => setSection('practice')}>
+        <WorkspaceIcon name="settings" />答题偏好
+      </button>
+      <button aria-current={section === 'appearance' ? 'page' : undefined} onClick={() => setSection('appearance')}>
+        <WorkspaceIcon name="sun" />外观
+      </button>
     </nav>
     {section === 'practice' ? <fieldset disabled={locked}>
       <legend>答案提交方式</legend>
       <p>应用于所有题库的练习和错题复习。</p>
       <div className="preference-choices">
         {(Object.keys(submissionLabels) as AnswerSubmissionMode[]).map(value => <label key={value}>
-          <input type="radio" name="submission" checked={mode === value} onChange={() => onMode(value)} />
           <span><strong>{submissionLabels[value]}</strong><small>{descriptions[value]}</small></span>
+          <input type="radio" name="submission" checked={mode === value} onChange={() => onMode(value)} />
         </label>)}
       </div>
       {(mode === 'double' || mode === 'triple') && <p>连续点按间隔为 0.5 秒，切换选项后重新计数。也可以按 Enter 提交。</p>}
