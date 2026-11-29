@@ -12,7 +12,7 @@ export interface OptionButtonProps {
   selected?: boolean
   disabled?: boolean
   state?: OptionState
-  onSelect?: (choiceId: string) => void
+  onSelect?: (choiceId: string, pointer: boolean) => void
 }
 
 export function OptionButton({
@@ -43,7 +43,7 @@ export function OptionButton({
         .join('，')}
       aria-pressed={selected}
       disabled={disabled}
-      onClick={() => onSelect?.(choice.id)}
+      onClick={event => onSelect?.(choice.id, event.detail > 0)}
     >
       {shortcutLabel && (
         <span className="option-key" aria-hidden="true">

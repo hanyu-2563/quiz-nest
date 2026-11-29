@@ -1,3 +1,4 @@
+import { isSubmissionMode } from '../types/quiz'
 import type {
   Attempt,
   MistakeRecord,
@@ -253,7 +254,7 @@ export function migrateV1ToV2(
     sessions,
     theme: value.theme === 'dark' ? 'dark' : 'light',
     answerSubmissionMode:
-      value.answerSubmissionMode === 'immediate' ? 'immediate' : 'manual',
+      isSubmissionMode(value.answerSubmissionMode) ? value.answerSubmissionMode : 'manual',
     practiceSettings,
   })
 }

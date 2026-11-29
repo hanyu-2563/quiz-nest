@@ -13,7 +13,16 @@ export type PracticeSessionStatus = 'active' | 'finished' | 'abandoned'
 
 export type Theme = 'light' | 'dark'
 
-export type AnswerSubmissionMode = 'immediate' | 'manual'
+export const submissionLabels = {
+  manual: '手动提交',
+  immediate: '立即提交',
+  double: '双击提交',
+  triple: '三击提交',
+} as const
+export type AnswerSubmissionMode = keyof typeof submissionLabels
+export function isSubmissionMode(value: unknown): value is AnswerSubmissionMode {
+  return typeof value === 'string' && Object.hasOwn(submissionLabels, value)
+}
 
 export interface QuestionBank {
   id: string
@@ -90,6 +99,7 @@ export interface PracticeSession {
 }
 
 export interface PracticeSettings {
+  difficulty?: '' | Difficulty | 'unrated'
   source: PracticeSource
   order: PracticeOrder
   chapter: string

@@ -4,6 +4,7 @@ import {
   removeLocalData,
   V1_STORAGE_KEY,
   V2_STORAGE_KEY,
+  V3_STORAGE_KEY,
 } from './storage'
 import { migrateV1ToV2 } from './storageMigration'
 import {
@@ -11,6 +12,7 @@ import {
   defaultPracticeSettings,
   normalizeLocalDataV2,
 } from './storageSchema'
+import { createDefaultLocalData as createV3 } from './localData'
 
 const startedAt = '2026-07-10T01:00:00.000Z'
 const updatedAt = '2026-07-10T01:10:00.000Z'
@@ -496,15 +498,16 @@ describe('v2 normalization and storage loading', () => {
     const loaded = loadLocalData(storage)
 
     expect(loaded.theme).toBe('dark')
-    expect(storage.getCalls).toEqual([V2_STORAGE_KEY])
-    expect(storage.setCalls).toEqual([])
+    expect(loaded.version).toBe(3)
+    expect(storage.getCalls).toEqual([V3_STORAGE_KEY, V2_STORAGE_KEY])
+    expect(storage.setCalls.map((call) => call.key)).toEqual([V3_STORAGE_KEY])
   })
 
-  it('falls back to v1, writes v2 once, and preserves the v1 key', () => {
+  it('falls back to v1, writes v3 once, and preserves the v1 key', () => {
     const rawV1 = JSON.stringify(
       makeV1Data({
         attempts: [
-          makeV1Attempt({ sessionId: 'deleted-session' }),
+          makeV1Attempt({ sessionId: 'deleted-session', bankId: 'bank-daily-science', questionId: 'science-1', selectedChoiceIds: ['science-1-b'] }),
         ],
       }),
     )
@@ -513,15 +516,16 @@ describe('v2 normalization and storage loading', () => {
     const firstLoad = loadLocalData(storage)
     const secondLoad = loadLocalData(storage)
 
-    expect(firstLoad.version).toBe(2)
+    expect(firstLoad.version).toBe(3)
     expect(secondLoad).toEqual(firstLoad)
     expect(storage.getCalls).toEqual([
+      V3_STORAGE_KEY,
       V2_STORAGE_KEY,
       V1_STORAGE_KEY,
-      V2_STORAGE_KEY,
+      V3_STORAGE_KEY,
     ])
     expect(storage.setCalls).toHaveLength(1)
-    expect(storage.setCalls[0].key).toBe(V2_STORAGE_KEY)
+    expect(storage.setCalls[0].key).toBe(V3_STORAGE_KEY)
     expect(storage.peek(V1_STORAGE_KEY)).toBe(rawV1)
   })
 
@@ -531,7 +535,7 @@ describe('v2 normalization and storage loading', () => {
 
     const loaded = loadLocalData(storage)
 
-    expect(loaded).toEqual(createDefaultLocalData())
+    expect(loaded).toEqual(createV3())
     expect(storage.peek(V1_STORAGE_KEY)).toBe(invalidV1)
     expect(storage.peek(V2_STORAGE_KEY)).toBeNull()
     expect(storage.removeCalls).toEqual([])
@@ -551,6 +555,6 @@ describe('v2 normalization and storage loading', () => {
     }
 
     expect(removeLocalData(storage)).toBe(false)
-    expect(removeCalls).toEqual([V2_STORAGE_KEY, V1_STORAGE_KEY])
+    expect(removeCalls).toEqual([V3_STORAGE_KEY, V2_STORAGE_KEY, V1_STORAGE_KEY])
   })
 })

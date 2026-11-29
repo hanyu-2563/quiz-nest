@@ -1,3 +1,4 @@
+import { isSubmissionMode } from '../types/quiz'
 import type {
   AnswerSubmissionMode,
   Attempt,
@@ -189,7 +190,8 @@ export function normalizePracticeSettingsV2(
   return {
     source: value.source,
     order: value.order,
-    chapter: value.chapter,
+    chapter: value.chapter.trim(),
+    ...((value.difficulty === 'easy' || value.difficulty === 'medium' || value.difficulty === 'hard' || value.difficulty === 'unrated') && { difficulty: value.difficulty }),
     tag: value.tag,
   }
 }
@@ -504,7 +506,7 @@ export function normalizeLocalDataV2(
       : [],
     theme: value.theme === 'dark' ? 'dark' : 'light',
     answerSubmissionMode:
-      value.answerSubmissionMode === 'immediate' ? 'immediate' : 'manual',
+      isSubmissionMode(value.answerSubmissionMode) ? value.answerSubmissionMode : 'manual',
     practiceSettings: normalizePracticeSettingsRecord(value.practiceSettings),
   }
 

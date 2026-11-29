@@ -1,3 +1,5 @@
+import { validateQuestionBank } from './questionBank'
+import { chapterGroups } from './questionFilters'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type {
   Attempt,
@@ -6,15 +8,21 @@ import type {
   PracticeSettings,
   Question,
 } from '../types/quiz'
+import { createDefaultLocalData } from './localData'
+import { latestActiveSession, recentPracticeBanks } from './recentPractice'
 import {
   abandonPracticeSession,
+  countPracticeQuestions,
   createAttempt,
   createPracticeSession,
   finishPracticeSession,
   getActivePracticeSession,
   getPracticeQuestions,
   getPracticeSessionProgress,
+  resolveSessionQuestions,
+  selectPracticeChoice,
   startPracticeSession,
+  submitPracticeAnswer,
 } from './practice'
 
 const baseSettings: PracticeSettings = {
@@ -151,7 +159,54 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+describe('recent practice', () => {
+  it('chooses the latest active round by time regardless of array order or timezone', () => {
+    const newest = makeSession({ updatedAt: '2026-07-10T04:00:00Z' })
+    const older = makeSession({ updatedAt: '2026-07-10T08:00:00+08:00' })
+    const finished = makeSession({ status: 'finished', updatedAt: '2026-07-11T00:00:00Z' })
+    expect(latestActiveSession([newest, finished, older])).toBe(newest)
+    expect(latestActiveSession([finished])).toBeUndefined()
+  })
+
+  it('lists the five most recently used distinct banks including finished rounds', () => {
+    const [sample] = createDefaultLocalData().banks
+    const banks = Array.from({ length: 7 }, (_, i) => ({ ...sample, id: String(i) }))
+    const sessions = banks.map((bank, i) => makeSession({
+      bankId: bank.id, updatedAt: new Date(i * 1000).toISOString(),
+    }))
+    sessions.push(makeSession({ bankId: '0', status: 'finished' }))
+    expect(recentPracticeBanks(banks, sessions).map(bank => bank.id)).toEqual(['0', '6', '5', '4', '3'])
+  })
+})
+
 describe('getPracticeQuestions', () => {
+  it('uses original bank positions for inferred difficulty after filtering', () => {
+    const bank = [
+      questions[0], questions[1],
+      { ...questions[2], difficulty: undefined },
+      { ...questions[3], difficulty: 'easy' as const },
+    ]
+    const settings = makeSettings({ chapter: 'chapter-2', order: 'difficulty-ascending' })
+    expect(getPracticeQuestions(bank, settings, [], [])).toEqual([bank[3], bank[2]])
+  })
+
+  it('counts eligible questions without generating a random order', () => {
+    const random = vi.spyOn(Math, 'random')
+    try {
+      const settings = makeSettings({ source: 'unpracticed', order: 'random', tag: 'tag-a' })
+      expect(countPracticeQuestions(questions, settings, [], [])).toBe(2)
+      expect(countPracticeQuestions(questions, settings, [makeAttempt('question-1')], [])).toBe(1)
+      expect(random).not.toHaveBeenCalled()
+    } finally {
+      random.mockRestore()
+    }
+  })
+
+  it('resolves a saved order using the supplied bank and skips missing IDs', () => {
+    expect(resolveSessionQuestions(questions, ['question-3', 'missing', 'question-1']))
+      .toEqual([questions[2], questions[0]])
+  })
+
   it('keeps all questions in sequential order for source all', () => {
     const result = getPracticeQuestions(
       questions,
@@ -262,6 +317,96 @@ describe('getPracticeQuestions', () => {
       'question-3',
     ])
     expect(questions.map((question) => question.id)).toEqual(originalIds)
+  })
+})
+
+describe('practice answer selection and submission', () => {
+  const questionId = 'question-1'
+  function makeData(session = makeSession()) {
+    return { ...createDefaultLocalData(), questions, sessions: [session] }
+  }
+
+  it('keeps the latest draft without grading or writing a repeated selection', () => {
+    const data = makeData()
+    const first = selectPracticeChoice(data, 'session-1', questionId, 'q1-a')
+    const second = selectPracticeChoice(first, 'session-1', questionId, 'q1-b')
+
+    expect(first.sessions[0].answers[questionId].selectedChoiceId).toBe('q1-a')
+    expect(second.sessions[0].answers[questionId]).toEqual({
+      selectedChoiceId: 'q1-b', submitted: false,
+    })
+    expect(second.attempts).toBe(data.attempts)
+    expect(second.mistakes).toBe(data.mistakes)
+    expect(selectPracticeChoice(second, 'session-1', questionId, 'q1-b')).toBe(second)
+  })
+
+  it('keeps a submitted answer locked when another option is selected', () => {
+    const data = submitPracticeAnswer(makeData(), 'session-1', questionId, 'q1-a')
+    expect(selectPracticeChoice(data, 'session-1', questionId, 'q1-b')).toBe(data)
+  })
+
+  it('grades and locks a selected answer in one update', () => {
+    const session = makeSession({
+      answers: { [questionId]: { selectedChoiceId: 'q1-a', submitted: false } },
+    })
+    const data = makeData(session)
+    const next = submitPracticeAnswer(data, session.id, questionId, 'q1-a')
+
+    expect(next.attempts).toHaveLength(1)
+    const [attempt] = next.attempts
+    expect(attempt).toMatchObject({
+      sessionId: session.id, questionId, selectedChoiceIds: ['q1-a'], isCorrect: true,
+    })
+    expect(next.sessions[0].answers[questionId]).toEqual({
+      selectedChoiceId: 'q1-a', submitted: true, isCorrect: true, answeredAt: attempt.answeredAt,
+    })
+    expect(next.sessions[0].updatedAt).toBe(attempt.answeredAt)
+    expect(next.mistakes).toEqual([])
+    expect(data.attempts).toHaveLength(0)
+    expect(session.answers[questionId].submitted).toBe(false)
+  })
+
+  it('records an immediate wrong answer once even if another choice is submitted', () => {
+    const data = makeData()
+    const next = submitPracticeAnswer(data, 'session-1', questionId, 'q1-b')
+    expect(next.attempts).toHaveLength(1)
+    const [attempt] = next.attempts
+    expect(attempt.isCorrect).toBe(false)
+    expect(next.mistakes).toHaveLength(1)
+    expect(next.mistakes[0]).toMatchObject({
+      questionId, mistakeCount: 1, latestAttemptId: attempt.id, lastMistakenAt: attempt.answeredAt,
+    })
+    expect(next.sessions[0].answers[questionId]).toMatchObject({
+      selectedChoiceId: 'q1-b', submitted: true, isCorrect: false,
+    })
+    expect(submitPracticeAnswer(next, 'session-1', questionId, 'q1-a')).toBe(next)
+  })
+
+  it('increments the same mistake when another session gets the question wrong', () => {
+    const first = submitPracticeAnswer(makeData(), 'session-1', questionId, 'q1-b')
+    const second = makeSession({ id: 'session-2' })
+    const data = { ...first, sessions: startPracticeSession(first.sessions, second) }
+    const next = submitPracticeAnswer(data, second.id, questionId, 'q1-b')
+
+    expect(next.attempts).toHaveLength(2)
+    expect(next.mistakes).toHaveLength(1)
+    expect(next.mistakes[0]).toMatchObject({
+      id: first.mistakes[0].id, mistakeCount: 2, latestAttemptId: next.attempts[1].id,
+    })
+    expect(next.sessions[0]).toBe(data.sessions[0])
+  })
+
+  it.each([
+    ['invalid choice', makeSession(), 'session-1', questionId, 'q2-a'],
+    ['missing session', makeSession(), 'missing', questionId, 'q1-a'],
+    ['question outside the session', makeSession(), 'session-1', 'question-3', 'q3-a'],
+    ['question from another bank', makeSession({ bankId: 'bank-2' }), 'session-1', questionId, 'q1-a'],
+    ['finished session', makeSession({ status: 'finished' }), 'session-1', questionId, 'q1-a'],
+    ['abandoned session', makeSession({ status: 'abandoned' }), 'session-1', questionId, 'q1-a'],
+  ] as const)('returns the original state for %s', (_, session, sessionId, question, choice) => {
+    const data = makeData(session)
+    expect(submitPracticeAnswer(data, sessionId, question, choice)).toBe(data)
+    expect(selectPracticeChoice(data, sessionId, question, choice)).toBe(data)
   })
 })
 
@@ -503,4 +648,36 @@ describe('practice session lifecycle', () => {
       answers: session.answers,
     })
   })
+})
+
+describe('目录筛选和跳转', () => {
+  const mixed = questions.slice(0, 3).map((q, i) => ({
+    ...q, chapter: [undefined, ' 第二章 ', ' 第一章 '][i], difficulty: i === 1 ? q.difficulty : undefined,
+  }))
+  it('按首次出现的章节归并未填写和明确填写的第一章', () => {
+    expect([...chapterGroups(mixed).keys()]).toEqual(['第一章', '第二章'])
+    expect(chapterGroups(mixed).get('第一章')).toEqual([mixed[0], mixed[2]])
+  })
+  it('组合筛选和预览只使用明确标注的难度', () => {
+    const settings = { ...baseSettings, chapter: '第一章', difficulty: 'unrated' as const }
+    expect(getPracticeQuestions(mixed, settings, [], [])).toEqual([mixed[0], mixed[2]])
+    expect(countPracticeQuestions(mixed, settings, [], [])).toBe(2)
+  })
+  it('从筛选结果中间开始仍保存完整题序', () => {
+    const session = createPracticeSession('bank-1', [mixed[0], mixed[2]], baseSettings, mixed[2].id)
+    expect(session.questionIds).toEqual([mixed[0].id, mixed[2].id])
+    expect(session.currentIndex).toBe(1)
+  })
+})
+
+it('旧版无章节与混合章节导入后均支持分类', () => {
+  const bank = { id: 'bank-1', name: '旧题库', description: '', tags: [] }
+  const file = { format: 'quiznest.question-bank', version: 1, bank,
+    questions: questions.map(q => ({ ...q, chapter: undefined, difficulty: undefined })) }
+  expect([...chapterGroups(validateQuestionBank(file).questions).keys()]).toEqual(['第一章'])
+  const sample = validateQuestionBank({ ...file, questions: [
+    file.questions[0], { ...file.questions[1], chapter: ' 第二章 ' }, { ...file.questions[2], chapter: '  ' },
+  ] }).questions
+  expect(sample[1].chapter).toBe('第二章')
+  expect([...chapterGroups(sample).keys()]).toEqual(['第一章', '第二章'])
 })
