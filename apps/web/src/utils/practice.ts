@@ -236,6 +236,31 @@ export function submitPracticeAnswer(
   }
 }
 
+export function undoPracticeAnswer(
+  data: QuizNestLocalData,
+  sessionId: string,
+  questionId: string,
+  previousMistake?: MistakeRecord,
+): QuizNestLocalData {
+  const session = data.sessions.find(s => s.id === sessionId && s.status === 'active')
+  if (!session?.answers[questionId]?.submitted) return data
+  const attempt = data.attempts.find(a => a.sessionId === sessionId && a.questionId === questionId)
+  if (!attempt) return data
+
+  const answers = { ...session.answers }
+  delete answers[questionId]
+  const mistakes = data.mistakes.filter(m => m.questionId !== questionId || m.bankId !== session.bankId)
+  if (previousMistake) mistakes.push(previousMistake)
+  return {
+    ...data,
+    attempts: data.attempts.filter(a => a !== attempt),
+    mistakes,
+    sessions: data.sessions.map(s => s === session
+      ? { ...s, answers, updatedAt: new Date().toISOString() }
+      : s),
+  }
+}
+
 export interface PracticeSessionProgress {
   totalCount: number
   answeredCount: number

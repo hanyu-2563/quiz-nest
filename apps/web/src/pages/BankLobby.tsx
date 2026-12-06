@@ -1,3 +1,4 @@
+import { ImportHelpLinks } from '../components/ImportHelpLinks'
 import { useState } from 'react'
 import type { BankStatistics, PracticeSession, QuestionBank } from '../types/quiz'
 import { WorkspaceIcon } from '../components/WorkspaceIcon'
@@ -70,6 +71,6 @@ export function BankLobby({ items, locked, onSelectBank, onContinuePractice, onI
       {items.length ? <button className="shelf-secondary" onClick={() => { setQuery(''); setActiveOnly(false) }}>清除筛选</button>
         : <p>导入 JSON 题库后就可以开始练习。</p>}
     </div>}
-    <footer className="shelf-footer"><a href="/samples/example.json" download>下载导入示例</a><a href="/import-guide.html" target="_blank" rel="noreferrer">AI 转换提示词与格式说明 ↗</a></footer>
+    <footer className="shelf-footer"><ImportHelpLinks /></footer>
   </section>
 }

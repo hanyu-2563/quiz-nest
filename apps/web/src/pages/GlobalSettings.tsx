@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { App as AndroidApp } from '@capacitor/app'
+import { isAndroid } from '../utils/saveDocument'
+import { useEffect, useState } from 'react'
 import { WorkspaceIcon } from '../components/WorkspaceIcon'
 import { submissionLabels, type AnswerSubmissionMode, type Theme } from '../types/quiz'
 
@@ -19,10 +21,14 @@ export function GlobalSettings({ mode, theme, locked, backLabel, onBack, onMode,
   onTheme: (theme: Theme) => void
 }) {
   const [section, setSection] = useState<'practice' | 'appearance'>('practice')
+  const [version, setVersion] = useState('')
+  useEffect(() => {
+    if (isAndroid) void AndroidApp.getInfo().then(info => setVersion(info.version))
+  }, [])
   return <section className="preferences-page">
     <header>
       <button className="text-button" onClick={onBack}>← {backLabel}</button>
-      <h1>全局设置</h1>
+      <h1>全局设置</h1>{version && <small>QuizNest {version}</small>}
     </header>
     <nav className="preferences-nav" aria-label="设置分类">
       <button aria-current={section === 'practice' ? 'page' : undefined} onClick={() => setSection('practice')}>

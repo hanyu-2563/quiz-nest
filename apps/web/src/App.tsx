@@ -1,3 +1,5 @@
+import { App as AndroidApp } from '@capacitor/app'
+import { isAndroid, saveJsonDocument } from './utils/saveDocument'
 import { GlobalSettings } from './pages/GlobalSettings'
 import { useEffect, useMemo, useState } from 'react'
 import './App.css'
@@ -13,6 +15,8 @@ import { useLocalStorage } from './hooks/useLocalStorage'
 import { BankHome } from './pages/BankHome'
 import { BankLobby } from './pages/BankLobby'
 import { BankData } from './pages/BankData'
+import { LanTransfer } from './components/LanTransfer'
+import type { LocalDataV3 } from './utils/localData'
 import { LibraryData } from './pages/LibraryData'
 import { QuestionCatalog } from './pages/QuestionCatalog'
 import type { DifficultyFilter } from './utils/questionFilters'
@@ -33,11 +37,11 @@ import {
   selectPracticeChoice,
   startPracticeSession,
   submitPracticeAnswer,
+  undoPracticeAnswer,
 } from './utils/practice'
 import { defaultPracticeSettings, readRawStorage } from './utils/storage'
 import { createBackup, removeBank } from './utils/localData'
 import {
-  downloadJson,
   exportQuestionBank,
   instantiateQuestionBank,
   type QuestionBankFile,
@@ -54,6 +58,8 @@ function App() {
   const [bankSection, setBankSection] =
     useState<Exclude<WorkspaceSection, 'mistakes'>>('practice')
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
+  const [lanOpen, setLanOpen] = useState(false)
+  const [received, setReceived] = useState<LocalDataV3 | null>(null)
   const [fileMode, setFileMode] = useState<'import' | 'restore' | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   useEffect(() => {
@@ -279,15 +285,15 @@ function App() {
         }),
     )
   }
-  function backup() {
+  async function backup() {
     try {
-      downloadJson(
+      await saveJsonDocument(
         `QuizNest-${locked ? '原始数据' : '完整备份'}-${new Date().toISOString().slice(0, 10)}`,
         locked ? readRawStorage() : createBackup(data),
       )
       return true
-    } catch {
-      setNotice('无法导出数据，请检查浏览器权限后重试。')
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : '无法保存文件，请重试。')
       return false
     }
   }
@@ -304,6 +310,21 @@ function App() {
     )
   }
   const [settingsOrigin, setSettingsOrigin] = useState<Exclude<View, 'settings'>>('lobby')
+  useEffect(() => {
+    if (!isAndroid) return
+    const listener = AndroidApp.addListener('backButton', () => {
+      const dialog = Array.from(document.querySelectorAll<HTMLDialogElement>('dialog[open]')).at(-1)
+      if (dialog) {
+        if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close()
+      } else if (view === 'settings') setView(settingsOrigin)
+      else if (view === 'practice') {
+        setBankSection('practice')
+        setView('bank-home')
+      } else if (view !== 'lobby') returnToLobby()
+      else void AndroidApp.minimizeApp()
+    })
+    return () => { void listener.then(handle => handle.remove()) }
+  }, [view, settingsOrigin])
   function openSettings() {
     if (view === 'settings') return
     setSettingsOrigin(view)
@@ -395,6 +416,7 @@ function App() {
         />}
         {view === 'library-data' && (
           <LibraryData
+            onTransfer={() => setLanOpen(true)}
             bankCount={data.banks.length}
             questionCount={data.questions.length}
             locked={locked}
@@ -458,10 +480,10 @@ function App() {
                       setNotice('题库名称已更新。')
                     }}
                     onExport={() =>
-                      downloadJson(
+                      saveJsonDocument(
                         selectedBank.name,
                         exportQuestionBank(selectedBank, data.questions),
-                      )
+                      ).catch(error => setNotice(error instanceof Error ? error.message : '无法保存文件'))
                     }
                     onDelete={() =>
                       confirm(
@@ -526,6 +548,9 @@ function App() {
                   submissionMode={data.answerSubmissionMode}
                   onSelectChoice={selectChoice}
                   onSubmitAnswer={submitAnswer}
+                  onUndoAnswer={(id, previousMistake) => {
+                    if (!locked) setData(current => undoPracticeAnswer(current, activeSession.id, id, previousMistake))
+                  }}
                   onNavigate={navigatePractice}
                   onFinish={finishPractice}
                   onMarkMastered={markMistakeMastered}
@@ -557,11 +582,14 @@ function App() {
           </div>
         </Modal>
       )}
+      {lanOpen && <LanTransfer data={data} locked={locked} onClose={() => setLanOpen(false)}
+        onPreview={incoming => { setReceived(incoming); setLanOpen(false); setFileMode('restore') }} />}
       {fileMode && (
         <FileManager
           mode={fileMode}
           locked={locked}
-          onClose={() => setFileMode(null)}
+          incoming={received}
+          onClose={() => { setReceived(null); setFileMode(null) }}
           onImport={importBank}
           onBackup={backup}
           onRestore={(next) => {

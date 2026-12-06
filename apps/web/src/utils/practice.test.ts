@@ -23,6 +23,7 @@ import {
   selectPracticeChoice,
   startPracticeSession,
   submitPracticeAnswer,
+  undoPracticeAnswer,
 } from './practice'
 
 const baseSettings: PracticeSettings = {
@@ -325,6 +326,29 @@ describe('practice answer selection and submission', () => {
   function makeData(session = makeSession()) {
     return { ...createDefaultLocalData(), questions, sessions: [session] }
   }
+
+  it('undoes an accidental submission and counts only the replacement', () => {
+    const data = makeData()
+    const wrong = submitPracticeAnswer(data, 'session-1', questionId, 'q1-b')
+    const undone = undoPracticeAnswer(wrong, 'session-1', questionId)
+    expect(undone.attempts).toEqual([])
+    expect(undone.mistakes).toEqual([])
+    expect(undone.sessions[0].answers[questionId]).toBeUndefined()
+    expect(undoPracticeAnswer(undone, 'session-1', questionId)).toBe(undone)
+    const corrected = submitPracticeAnswer(undone, 'session-1', questionId, 'q1-a')
+    expect(corrected.attempts.map(a => a.isCorrect)).toEqual([true])
+  })
+
+  it('restores a previously mastered mistake after an accidental wrong answer', () => {
+    const first = submitPracticeAnswer(makeData(), 'session-1', questionId, 'q1-b')
+    const previous = { ...first.mistakes[0], masteredAt: first.attempts[0].answeredAt }
+    const session = makeSession({ id: 'session-2' })
+    const data = { ...first, mistakes: [previous], sessions: [...first.sessions, session] }
+    const wrong = submitPracticeAnswer(data, session.id, questionId, 'q1-b')
+    const undone = undoPracticeAnswer(wrong, session.id, questionId, previous)
+    expect(undone.mistakes).toEqual([previous])
+    expect(undone.attempts).toEqual(first.attempts)
+  })
 
   it('keeps the latest draft without grading or writing a repeated selection', () => {
     const data = makeData()

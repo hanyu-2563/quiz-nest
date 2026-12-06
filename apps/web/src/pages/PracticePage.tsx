@@ -22,6 +22,7 @@ export interface PracticePageProps {
   submissionMode: AnswerSubmissionMode
   onSelectChoice: (questionId: string, choiceId: string) => void
   onSubmitAnswer: (question: Question, choiceId: string) => void
+  onUndoAnswer: (questionId: string, previousMistake?: MistakeRecord) => void
   onNavigate: (index: number) => void
   onFinish: () => void
   onMarkMastered: (questionId: string) => void
@@ -36,6 +37,7 @@ export function PracticePage({
   submissionMode,
   onSelectChoice,
   onSubmitAnswer,
+  onUndoAnswer,
   onNavigate,
   onFinish,
   onMarkMastered,
@@ -59,19 +61,25 @@ export function PracticePage({
   const explanationVisible = submitted && hiddenExplanation !== question?.id
   const currentMistake = mistakes.find((m) => m.questionId === question?.id)
   const sequence = useRef<{ id: string; time: number; count: number } | null>(null)
+  const [lastSubmission, setLastSubmission] = useState<{ id: string; previousMistake?: MistakeRecord } | null>(null)
+  function submit(id: string) {
+    if (!question || submitted) return
+    setLastSubmission({ id: question.id, previousMistake: currentMistake })
+    onSubmitAnswer(question, id)
+  }
   function choose(id: string, pointer = false) {
     if (!question || submitted) return
-    let submit = submissionMode === 'immediate'
+    let shouldSubmit = submissionMode === 'immediate'
     if (pointer && (submissionMode === 'double' || submissionMode === 'triple')) {
       const now = performance.now()
       const previous = sequence.current
       const count = previous?.id === id && now - previous.time <= 500 ? previous.count + 1 : 1
-      submit = count >= (submissionMode === 'double' ? 2 : 3)
-      sequence.current = submit ? null : { id, time: now, count }
+      shouldSubmit = count >= (submissionMode === 'double' ? 2 : 3)
+      sequence.current = shouldSubmit ? null : { id, time: now, count }
     } else {
       sequence.current = null
     }
-    if (submit) onSubmitAnswer(question, id)
+    if (shouldSubmit) submit(id)
     else onSelectChoice(question.id, id)
   }
   function forward() {
@@ -121,7 +129,7 @@ export function PracticePage({
         event.preventDefault()
         if (submitted) forward()
         else if (question && selected && submissionMode !== 'immediate')
-          onSubmitAnswer(question, selected)
+          submit(selected)
       } else if (key === 'arrowleft' && session.currentIndex > 0) {
         event.preventDefault()
         onNavigate(session.currentIndex - 1)
@@ -238,6 +246,16 @@ export function PracticePage({
                 {currentMistake?.masteredAt ? '已标记为掌握' : '标记为已掌握'}
               </button>
             )}
+            {lastSubmission?.id === question.id && (
+              <button type="button" className="text-button redo-question"
+                title="撤回这次作答并重新选择"
+                onClick={() => {
+                  onUndoAnswer(question.id, lastSubmission.previousMistake)
+                  setLastSubmission(null)
+                  setHiddenExplanation(null)
+                  stage.current?.focus({ preventScroll: true })
+                }}>重做本题</button>
+            )}
           </section>
         )}
 
@@ -300,7 +318,7 @@ export function PracticePage({
           onClick={event => { if (event.detail < 2) onNavigate(session.currentIndex - 1) }}>上一题</button>
         {!submitted && submissionMode !== 'immediate' ? (
           <button type="button" disabled={!selected}
-            onClick={() => selected && onSubmitAnswer(question, selected)}>提交答案</button>
+            onClick={() => selected && submit(selected)}>提交答案</button>
         ) : submitted && session.currentIndex === questions.length - 1 ? (
           <button type="button" onClick={forward}>{progress.isComplete ? '完成练习' : '前往未答题'}</button>
         ) : (

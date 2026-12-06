@@ -36,3 +36,9 @@ private/
 data/
 !apps/web/public/samples/*.json
 !samples/question-banks/**/*.json
+
+!apps/mobile/package.json
+!apps/mobile/capacitor.config.json
+*.jks
+*.keystore
+*.p12

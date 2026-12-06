@@ -1,4 +1,5 @@
 export function LibraryData({
+  onTransfer,
   bankCount,
   questionCount,
   locked,
@@ -6,6 +7,7 @@ export function LibraryData({
   onRestore,
   onClear,
 }: {
+  onTransfer: () => void
   bankCount: number
   questionCount: number
   locked: boolean
@@ -24,6 +26,10 @@ export function LibraryData({
         </div>
       </header>
       <div className="settings-list">
+        <section className="settings-row">
+          <div><h2>局域网传输</h2><p>与同一 Wi-Fi 下的设备交换完整备份。</p></div>
+          <button className="secondary-button" onClick={onTransfer}>局域网传输</button>
+        </section>
         <section className="settings-row">
           <div>
             <h2>完整备份</h2>

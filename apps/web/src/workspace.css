@@ -216,6 +216,7 @@ html:has(.answering-workspace) { scroll-padding-bottom: calc(76px + env(safe-are
 .theme-sample i, .theme-sample b { position: absolute; left: 32%; top: 30%; width: 40%; height: 5px; border-radius: 4px; background: currentColor; }
 .theme-sample b { width: 52%; top: 50%; opacity: .55; }
 
+.answer-feedback .redo-question { color: var(--text-muted); font-size: 0.8rem; font-weight: 400; min-height: 24px; padding: 2px 4px; }
 .question-note { margin-top: 18px; color: var(--text-muted); }
 .question-note summary { cursor: pointer; }
 .question-note textarea, .settings-grid input[type="number"] {

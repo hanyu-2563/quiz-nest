@@ -1,0 +1,6 @@
+{
+  "appId": "io.github.hanyu2563.quiznest",
+  "appName": "QuizNest",
+  "webDir": "../web/dist",
+  "server": { "hostname": "localhost", "androidScheme": "https" }
+}
